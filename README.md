@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # MuleGuard — Real-Time AML & Dormant Mule Account Detection
 
 A working Lambda Architecture over 1,876,129 transactions, with a web console that detects mule
@@ -287,3 +288,7 @@ accurate. Check `static/js/vendor/chart.umd.min.js`.
 
 **Still seeing an older version** — kill any previous server on the same port and hard-refresh
 (`Ctrl+Shift+R`).
+=======
+# MuleGuard--Mule-Ring-Detection-System
+A Big Data-based Real-Time AML engine for detecting dormant mule accounts, suspicious transaction patterns, rapid fund transfers, and money laundering rings using Hadoop, Kafka, and Apache Spark
+>>>>>>> 2245d943f738fe1d397825f3df45aeb2dd13b41c
