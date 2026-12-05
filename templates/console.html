@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}Live Console{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Live console</h1>
+  <div class="page-actions">
+    <span class="pill pill-grey pill-plain mono">{{ window_start }} – {{ window_end }}</span>
+  </div>
+</div>
+
+<div class="console-bar">
+  <span class="cb-item"><span class="cb-l">Stream clock</span><span class="cb-v violet" id="cClock">--:--:--</span></span>
+  <span class="cb-item"><span class="cb-l">Screened</span><span class="cb-v" id="cProcessed">0</span></span>
+  <span class="cb-item"><span class="cb-l">Passed</span><span class="cb-v" id="cPassed">0</span></span>
+  <span class="cb-item"><span class="cb-l">Watch</span><span class="cb-v" id="cWatch">0</span></span>
+  <span class="cb-item"><span class="cb-l">Frozen</span><span class="cb-v bad" id="cFrozen">0</span></span>
+  <span class="cb-item"><span class="cb-l">Rejected</span><span class="cb-v bad" id="cRejected">0</span></span>
+  <span class="cb-item"><span class="cb-l">Value stopped</span><span class="cb-v good" id="cStopped">₹0</span></span>
+  <span class="cb-state">
+    <span class="pill pill-grey" id="cState"><span class="livedot" id="cDot"></span> IDLE</span>
+  </span>
+</div>
+
+<div class="progress"><div class="progress-fill" id="cProgress"></div></div>
+
+<div class="console-grid">
+
+  <!-- ── controls ── -->
+  <div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head"><span class="card-title">Replay</span></div>
+      <div class="fld-row" style="margin-bottom:9px">
+        <button class="btn btn-primary" id="bPlay">▶ Play</button>
+        <button class="btn" id="bPause">❚❚ Pause</button>
+      </div>
+      <div class="fld-row" style="margin-bottom:13px">
+        <button class="btn btn-sm" id="bStep1">Step 1</button>
+        <button class="btn btn-sm" id="bStep25">Step 25</button>
+        <button class="btn btn-sm" id="bSkip">⇥ Next ring</button>
+      </div>
+      <label class="fld">
+        <span class="fld-l">Speed <output id="oSpeed">60×</output></span>
+        <input type="range" id="rSpeed" min="5" max="600" step="5" value="60">
+        <span class="fld-hint">simulated seconds per real second</span>
+      </label>
+      <button class="btn btn-danger" id="bReset" style="width:100%;justify-content:center">Reset stream</button>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head">
+        <span class="card-title">Inject a mule ring</span>
+        <span class="card-head-right card-icon ci-red">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+      </div>
+      <p class="fld-hint" style="margin-bottom:13px">
+        Splices a new ring into the feed a few seconds ahead of the clock: one large inflow into a
+        dormant account, rapid fan-out, then extra transfers <b>after</b> the engine should have frozen it.
+      </p>
+      <div class="grid g-2" style="gap:11px">
+        <label class="fld"><span class="fld-l">Targets <output id="oTargets">7</output></span>
+          <input type="range" id="rTargets" min="2" max="15" step="1" value="7"></label>
+        <label class="fld"><span class="fld-l">Leg gap <output id="oGap">25s</output></span>
+          <input type="range" id="rGap" min="2" max="120" step="1" value="25"></label>
+        <label class="fld"><span class="fld-l">Inflow <output id="oMult">60×</output></span>
+          <input type="range" id="rMult" min="2" max="150" step="1" value="60"></label>
+        <label class="fld"><span class="fld-l">After freeze <output id="oPost">4</output></span>
+          <input type="range" id="rPost" min="0" max="10" step="1" value="4"></label>
+      </div>
+      <label class="fld">
+        <span class="fld-l">Target account</span>
+        <input type="text" id="iAccount" placeholder="auto — next unused dormant account" autocomplete="off">
+      </label>
+      <button class="btn btn-primary" id="bInject" style="width:100%;justify-content:center">
+        Inject ring into live feed
+      </button>
+      <div class="result-box" id="injectResult"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="card-title">Send one transaction</span></div>
+      <p class="fld-hint" style="margin-bottom:11px">
+        Send from a frozen account and watch it bounce. Accounts run ACC-10000 to ACC-12999 —
+        spaces and bare numbers are fine.
+      </p>
+      <div class="fld-row" style="margin-bottom:9px">
+        <input type="text" id="mSource" placeholder="from e.g. ACC-12458" autocomplete="off">
+        <input type="text" id="mTarget" placeholder="to e.g. ACC-10707" autocomplete="off">
+      </div>
+      <div class="fld-row" style="margin-bottom:11px">
+        <input type="number" id="mAmount" placeholder="amount" value="5000" min="1">
+        <select id="mChannel"><option>UPI</option><option>IMPS</option><option>NEFT</option><option>RTGS</option></select>
+      </div>
+      <button class="btn" id="bSend" style="width:100%;justify-content:center">Queue transaction</button>
+      <div class="result-box" id="sendResult"></div>
+    </div>
+  </div>
+
+  <!-- ── tape ── -->
+  <div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head">
+        <span class="card-title">Live transaction tape</span>
+        <span class="card-head-right">
+          <label class="check" style="margin:0"><input type="checkbox" id="cOnlyFlagged"><span>Flagged only</span></label>
+          <label class="check" style="margin:0"><input type="checkbox" id="cFollow" checked><span>Follow</span></label>
+        </span>
+      </div>
+      <div class="tape-wrap">
+        <div class="tape-head">
+          <span>Time</span><span>From</span><span>To</span>
+          <span class="num">Amount</span><span>Ch</span><span>Decision</span>
+        </div>
+        <div class="tape" id="tape">
+          <div class="empty" id="tapeEmpty">
+            Stream idle. Press <b>Play</b> to begin, or <b>Inject ring</b> to plant fraud
+            and watch the engine freeze it.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="card-title">Outcome against labelled fraud</span></div>
+      <div class="grid g-3" style="gap:14px">
+        <div><div class="card-sub">Fraud seen</div><div class="kpi-value" style="font-size:21px" id="oSeen">0</div></div>
+        <div><div class="card-sub">Stopped</div><div class="kpi-value" style="font-size:21px;color:var(--green)" id="oStopped">0</div></div>
+        <div><div class="card-sub">Got through</div><div class="kpi-value" style="font-size:21px;color:var(--red)" id="oMissed">0</div></div>
+        <div><div class="card-sub">Value stopped</div><div class="kpi-value" style="font-size:21px" id="oValStopped">₹0</div></div>
+        <div><div class="card-sub">Value lost</div><div class="kpi-value" style="font-size:21px" id="oValMissed">₹0</div></div>
+        <div><div class="card-sub">False freezes</div><div class="kpi-value" style="font-size:21px" id="oFalse">0</div></div>
+      </div>
+      <p class="kpi-foot" style="margin-top:12px" id="outcomeNote">
+        Fraud that lands before the fan-out threshold is unavoidable — the pattern does not exist yet.
+        What matters is how much is stopped once it does.
+      </p>
+    </div>
+  </div>
+
+  <!-- ── alerts / watch / frozen ── -->
+  <div>
+    <div class="card" style="margin-bottom:14px;padding:0;overflow:hidden">
+      <div class="card-head" style="padding:15px 17px 0;margin-bottom:11px"><span class="card-title">Alert feed</span></div>
+      <div class="alert-list" id="alerts"><div class="empty">No alerts yet.</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head">
+        <span class="card-title">Watchlist</span>
+        <span class="card-head-right pill pill-amber pill-plain" id="watchCount">0</span>
+      </div>
+      <p class="fld-hint" style="margin-bottom:11px">
+        Dormant accounts that took a suspicious inflow. They freeze the moment fan-out crosses the threshold.
+      </p>
+      <div id="watchlist"><div class="empty" style="padding:18px">Nothing under watch.</div></div>
+    </div>
+
+    <div class="card" style="padding:0;overflow:hidden">
+      <div class="card-head" style="padding:15px 17px 0;margin-bottom:11px">
+        <span class="card-title">Frozen accounts</span>
+        <span class="card-head-right pill pill-red pill-plain" id="frozenCount">0</span>
+      </div>
+      <div id="frozen"><div class="empty">No accounts frozen.</div></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/console.js') }}"></script>
+{% endblock %}

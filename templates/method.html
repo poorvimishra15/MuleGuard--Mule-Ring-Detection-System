@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}Methodology{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Methodology</h1>
+    <p class="page-sub">
+      How detection works, the decisions the data forced, and what this project does not show.
+    </p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('page_rules') }}">Adjust rules</a>
+    <a class="btn btn-primary" href="{{ url_for('page_console') }}">See it run</a>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head"><span class="card-title">Account lifecycle</span></div>
+  <div class="grid g-3" style="gap:14px">
+    <div class="card card-flat">
+      <span class="pill pill-green">ACTIVE</span>
+      <p class="kpi-foot" style="margin-top:9px">
+        Default. Transactions settle and the account's rolling window updates.
+      </p>
+    </div>
+    <div class="card card-flat">
+      <span class="pill pill-amber">WATCH</span>
+      <p class="kpi-foot" style="margin-top:9px">
+        A dormant account received more than {{ config.dormancy_multiple }}× its median balance.
+        Suspicious, not proven — nothing is blocked yet.
+      </p>
+    </div>
+    <div class="card card-flat">
+      <span class="pill pill-red">FROZEN</span>
+      <p class="kpi-foot" style="margin-top:9px">
+        It then fanned out to {{ config.min_targets }}+ accounts, dispersing
+        {{ (config.min_dispersed * 100)|round(0)|int }}%+ within {{ config.window_seconds }}s.
+        The triggering transaction is refused, and everything after it.
+      </p>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head"><span class="card-title">Three decisions the data forced</span></div>
+  <div class="cond-list">
+    <div class="cond-item is-on">
+      <span class="cond-mark">1</span>
+      <div>
+        <div class="cond-name">The baseline must not see the live window</div>
+        <div class="cond-text">
+          First run of the batch job computed dormancy over <em>all</em> rows, including the window
+          the detector was about to score. Every ring hub's last activity became the day of its own
+          attack, so <code>dormancy_days</code> read 0, <code>is_dormant</code> was false, and
+          condition 1 could never fire — the detector silently caught nothing rather than erroring.
+          The batch layer now excludes <code>{{ m.baseline_excludes|join(', ') }}</code>. With that
+          fixed the same hubs read 822–915 idle days.
+        </div>
+      </div>
+    </div>
+    <div class="cond-item is-on">
+      <span class="cond-mark">2</span>
+      <div>
+        <div class="cond-name">Two balance definitions cannot be compared</div>
+        <div class="cond-text">
+          Bank rows carry no balance column, so a bank account's median balance is a
+          median-amount-received proxy; mobile-money accounts carry an observed balance. Because
+          every dormant account is a bank account and most active ones are wallets, a naive
+          dormant-vs-active comparison shows a 200× gap that is pure units. The baseline records
+          <code>balance_basis</code> per account and the analytics page splits by namespace. Within
+          the bank namespace the real gap is ₹208 against ₹659.
+        </div>
+      </div>
+    </div>
+    <div class="cond-item is-on">
+      <span class="cond-mark">3</span>
+      <div>
+        <div class="cond-name">A quality flag is not a fraud signal</div>
+        <div class="cond-text">
+          There are ~175,700 balance mismatches and 175,518 fraud rows — close enough to look
+          causal. Tested rather than assumed: flagged rows run at
+          {% for r in ch_qh %}{% if r.flagged %}{{ r.fraud_rate }}%{% endif %}{% endfor %}
+          fraud against
+          {% for r in ch_qh %}{% if not r.flagged %}{{ r.fraud_rate }}%{% endif %}{% endfor %}
+          for clean rows. Essentially no signal. The counts coincide because both scale with
+          transfer volume.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head"><span class="card-title">Why the streaming thresholds differ from a batch rule</span></div>
+  <p class="page-sub" style="max-width:none;margin:0 0 14px">
+    A batch rule requiring <b>85% of the inflow dispersed</b> is only satisfied by the
+    <b>final fan-out leg of every ring</b> — by which point there is nothing left to block.
+    Detection that fires on the last leg is a report, not a control. The streaming defaults fire on
+    leg 4–5 of 6–11, leaving legs to reject.
+  </p>
+  <div class="table-wrap">
+    <table class="tbl">
+      <thead><tr><th>Preset</th><th class="num">Targets</th><th class="num">Dispersed</th><th>What it does</th></tr></thead>
+      <tbody>
+        {% for key, p in presets.items() %}
+        <tr>
+          <td class="strong">{{ p.label }}</td>
+          <td class="num">{{ p.min_targets }}</td>
+          <td class="num">{{ (p.min_dispersed * 100)|round(0)|int }}%</td>
+          <td style="white-space:normal;max-width:460px">{{ p.note }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="kpi-foot" style="margin-top:11px">
+    <code>python replay_report.py --all-presets</code> prints the full comparison with value
+    prevented under each.
+  </p>
+</div>
+
+<div class="grid g-2" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head"><span class="card-title">Both execution paths agree</span></div>
+    <p class="kpi-foot" style="line-height:1.7">
+      The three conditions are implemented twice: in <code>detection_engine.py</code> for the
+      in-process console, and in <code>pipeline/spark_stream.py</code> for the Kafka path. Replayed
+      over the same {{ "{:,}".format(feed_count) }} events they produce identical output —
+      the same 6 accounts frozen at the same timestamps, 26 transfers blocked.
+      That matters: if they diverged, the demo would be showing something the real pipeline does
+      not do.
+    </p>
+    <div style="background:var(--card-2);border:1px solid var(--line);border-radius:var(--r);
+                padding:12px;font-family:var(--mono);font-size:11.5px;line-height:1.9;
+                color:var(--ink-2);margin-top:11px">
+      <div>in-process : 6 frozen · 26 blocked · ₹51,536 prevented</div>
+      <div>spark path : 6 frozen · 26 blocked · same accounts</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="card-title">Architecture</span></div>
+    <ul style="margin:0;padding-left:18px;font-size:13px;color:var(--ink-2);line-height:1.65">
+      <li style="margin-bottom:9px"><b>Batch layer.</b> Spark reads 1.88M rows, conforms two
+        schemas, writes partitioned Parquet with Hive external tables, and profiles
+        {{ "{:,}".format(m.total_accounts) }} accounts in {{ m.total_seconds }}s.</li>
+      <li style="margin-bottom:9px"><b>Speed layer.</b> Kafka buffers the live feed on
+        <code>aml-transactions</code>; freeze tokens go to
+        <code>aml-containment-actions</code>.</li>
+      <li style="margin-bottom:9px"><b>Processing.</b> Structured Streaming broadcasts the baseline
+        and joins it to each micro-batch, so no history is re-read per event.</li>
+      <li><b>Cycle search.</b> Bounded DFS over the recent-edge window, run only when an account
+        becomes a freeze candidate — full enumeration grows far faster than the edge count.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Honest limitations</span></div>
+  <ul style="margin:0;padding-left:18px;font-size:13px;color:var(--ink-2);line-height:1.65">
+    <li style="margin-bottom:9px"><b>Everything is synthetic.</b> PaySim is a simulator and the
+      bank half is seeded generation, so detection rates here are an upper bound against
+      adversaries actively trying to stay under the thresholds.</li>
+    <li style="margin-bottom:9px"><b>92% of timestamps are derived.</b> PaySim gives an hour index,
+      not a clock time, so those timestamps are constructed and spread within the hour. Anything
+      sub-hourly in the mobile-money half is an artefact of that choice, not a finding.</li>
+    <li style="margin-bottom:9px"><b>The two halves never interact.</b> No transaction crosses
+      between the bank and mobile-money namespaces, so this is two datasets side by side rather
+      than one payments ecosystem. Cross-rail laundering cannot be studied here.</li>
+    <li style="margin-bottom:9px"><b>Dormancy only exists in the bank half.</b> The PaySim window is
+      six days long, so no wallet can be 90 days idle. All {{ ov_dormant }} dormant accounts are
+      bank accounts.</li>
+    <li style="margin-bottom:9px"><b>Roughly half the ring money still settles.</b> The inflow and
+      first three legs land before the pattern exists. No rule of this shape catches those.</li>
+    <li style="margin-bottom:9px"><b>Geography is invented.</b> {{ geo.disclaimer }}</li>
+    <li><b>Single process, in-memory state.</b> Restarting the console resets it. Production would
+      need account state in Redis or Spark's state store, partitioned by account.</li>
+  </ul>
+</div>
+{% endblock %}

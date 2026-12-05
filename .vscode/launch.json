@@ -1,0 +1,44 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "1 · Web console",
+      "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/app.py",
+      "console": "integratedTerminal", "cwd": "${workspaceFolder}",
+      "env": { "PORT": "5000", "PYTHONUNBUFFERED": "1" }
+    },
+    {
+      "name": "2 · Spark batch layer",
+      "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/pipeline/spark_batch.py",
+      "args": ["--input", "data/raw/unified_banking_transactions.csv.gz"],
+      "console": "integratedTerminal", "cwd": "${workspaceFolder}",
+      "env": { "PYTHONUNBUFFERED": "1" }
+    },
+    {
+      "name": "3 · Spark streaming engine (needs Kafka)",
+      "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/pipeline/spark_stream.py",
+      "args": ["--console"],
+      "console": "integratedTerminal", "cwd": "${workspaceFolder}",
+      "env": { "PYTHONUNBUFFERED": "1" }
+    },
+    {
+      "name": "4 · Kafka producer (needs Kafka)",
+      "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/pipeline/kafka_producer.py",
+      "args": ["--speed", "10", "--inject-at", "20"],
+      "console": "integratedTerminal", "cwd": "${workspaceFolder}",
+      "env": { "PYTHONUNBUFFERED": "1" }
+    },
+    {
+      "name": "5 · Offline replay report",
+      "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/replay_report.py",
+      "args": ["--all-presets"],
+      "console": "integratedTerminal", "cwd": "${workspaceFolder}",
+      "env": { "PYTHONUNBUFFERED": "1" }
+    }
+  ]
+}

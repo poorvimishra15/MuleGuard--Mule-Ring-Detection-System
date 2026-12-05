@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Source Data{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Source Data</h1>
+    <p class="page-sub">
+      One unified file of {{ "{:,}".format(ov.total_rows) }} transactions merging three sources
+      with two incompatible schemas, and what the batch layer does to reconcile them.
+    </p>
+  </div>
+  <div class="page-actions">
+    <span class="pill pill-grey pill-plain mono">{{ m.input_file }} · {{ m.input_size_mb }} MB</span>
+    <a class="btn btn-sm" href="{{ url_for('page_pipeline') }}">Pipeline</a>
+  </div>
+</div>
+
+<div class="grid g-3" style="margin-bottom:14px">
+  {% for s in ov.sources %}
+  <div class="card">
+    <div class="card-head"><span class="card-title">{{ s.label }}</span></div>
+    <div class="kpi-value" style="font-size:24px">{{ "{:,}".format(s.rows) }}</div>
+    <div class="kpi-foot">{{ s.pct }}% of all rows · {{ "{:,}".format(s.senders) }} senders</div>
+    <dl class="kv" style="grid-template-columns:110px 1fr;margin-top:12px">
+      <dt>Covers</dt><dd>{{ s.first_event[:10] }} → {{ s.last_event[:10] }}</dd>
+      <dt>Median</dt><dd>₹{{ "{:,.0f}".format(s.median_amount) }}</dd>
+      <dt>Largest</dt><dd>₹{{ "{:,.0f}".format(s.max_amount) }}</dd>
+      <dt>Fraud rows</dt><dd class="{{ 'bad' if s.fraud_rows else '' }}">{{ "{:,}".format(s.fraud_rows) }}</dd>
+      <dt>Timestamps</dt><dd class="{{ 'good' if s.timestamp_origin == 'source' else 'bad' }}">{{ s.timestamp_origin }}</dd>
+    </dl>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head"><span class="card-title">The two schemas disagree on almost everything</span></div>
+  <div class="table-wrap">
+    <table class="tbl">
+      <thead><tr><th>Field</th><th>Bank rows</th><th>Mobile money rows</th><th>How it is conformed</th></tr></thead>
+      <tbody>
+        <tr><td class="strong">Time</td><td>real <code>timestamp</code></td><td>hour index <code>source_time_step</code> 0–143</td>
+            <td style="white-space:normal">Derived timestamp anchored at {{ m.paysim_epoch[:10] }}, flagged in <code>timestamp_origin</code></td></tr>
+        <tr><td class="strong">Rail</td><td><code>channel</code> — UPI/IMPS/NEFT/RTGS</td><td><code>transaction_type</code> — TRANSFER/PAYMENT/…</td>
+            <td style="white-space:normal">Single <code>rail</code> column, both originals kept</td></tr>
+        <tr><td class="strong">Balances</td><td class="bad">none</td><td>before and after, both sides</td>
+            <td style="white-space:normal">Baseline records <code>balance_basis</code> per account</td></tr>
+        <tr><td class="strong">Fraud label</td><td><code>is_laundering</code></td><td><code>is_fraud</code></td>
+            <td style="white-space:normal">Unified <code>fraud_label</code> + <code>label_kind</code> provenance</td></tr>
+        <tr><td class="strong">Account id</td><td>ACC-10000…</td><td>C…/M… wallet ids</td>
+            <td style="white-space:normal">Namespaced key: <code>BANK:ACC-10000</code>, <code>MOBILE_MONEY:C123</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="kpi-foot" style="margin-top:11px">
+    Null-filling one schema into the other would have produced a table where 92% of timestamps and
+    100% of balances were silently invented. Each field is mapped explicitly with a provenance flag
+    instead, so nothing downstream has to guess which source a row came from.
+  </p>
+</div>
+
+<div class="grid g-2">
+  <div class="card">
+    <div class="card-head"><span class="card-title">Coverage</span></div>
+    <dl class="kv">
+      <dt>Total rows</dt><dd>{{ "{:,}".format(ov.total_rows) }}</dd>
+      <dt>Total value</dt><dd>₹{{ "{:,.0f}".format(ov.total_value) }}</dd>
+      <dt>Accounts</dt><dd>{{ "{:,}".format(ov.total_accounts) }}</dd>
+      <dt>Dormant accounts</dt><dd>{{ ov.account_summary.dormant }} ({{ ov.account_summary.dormant_pct }}%)</dd>
+      <dt>Baseline as-of</dt><dd>{{ m.as_of }}</dd>
+      <dt>Baseline excludes</dt><dd class="good">{{ m.baseline_excludes|join(', ') }}</dd>
+      <dt>Mule rings</dt><dd>{{ ov.rings|length }}</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Data quality</span></div>
+    <dl class="kv">
+      <dt>Rows flagged</dt><dd>{{ "{:,}".format(ov.quality.flagged) }} ({{ ov.quality.pct }}%)</dd>
+      <dt>With real balance</dt><dd>{{ "{:,}".format(ov.quality.with_balance) }}</dd>
+      <dt>Derived timestamps</dt><dd class="bad">{{ "{:,}".format(ov.quality.derived_ts) }}</dd>
+      <dt>Observed-balance accts</dt><dd>{{ "{:,}".format(ov.account_summary.with_observed_balance) }}</dd>
+      <dt>Proxy-balance accts</dt><dd>{{ "{:,}".format(ov.account_summary.with_proxy_balance) }}</dd>
+      <dt>Rows dropped</dt><dd class="good">0 — nothing is discarded</dd>
+      <dt>Values imputed</dt><dd class="good">0</dd>
+    </dl>
+    <p class="kpi-foot" style="margin-top:11px">
+      Full breakdown on the <a href="{{ url_for('page_analytics') }}" style="color:var(--violet);font-weight:600">Analytics → Data quality</a> tab.
+    </p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Cluster — MuleGuard{% endblock %}
+{% block content %}
+
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Cluster</h1>
+    <p class="page-sub">
+      Every technology the synopsis names, probed live on this machine.
+      Checked at {{ c.checked_at }}.
+    </p>
+  </div>
+  <div class="page-actions">
+    {% if c.all_live %}
+      <span class="pill pill-green">{{ c.live }}/{{ c.total }} live</span>
+    {% else %}
+      <span class="pill pill-amber">{{ c.live }}/{{ c.total }} live</span>
+    {% endif %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('page_cluster') }}">Re-probe</a>
+  </div>
+</div>
+
+{% for layer_name, rows in c.layers %}
+  {% if rows %}
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-head">
+      <span class="card-title">{{ layer_name }}</span>
+      <span class="card-sub">
+        {{ rows|selectattr('state','equalto','live')|list|length }}/{{ rows|length }} live
+      </span>
+    </div>
+
+    {% for r in rows %}
+    <div class="cond-item">
+      {% if r.state == 'live' %}
+        <div class="cond-mark ci-green">&#10003;</div>
+      {% elif r.state in ['ready','local','embedded'] %}
+        <div class="cond-mark ci-amber">!</div>
+      {% else %}
+        <div class="cond-mark ci-red">&times;</div>
+      {% endif %}
+      <div class="cond-text" style="flex:1">
+        <div class="cond-name">
+          {{ r.name }}
+          {% if r.state == 'live' %}
+            <span class="pill pill-green">live</span>
+          {% elif r.state == 'embedded' %}
+            <span class="pill pill-amber">embedded</span>
+          {% elif r.state == 'local' %}
+            <span class="pill pill-amber">local FS</span>
+          {% elif r.state == 'ready' %}
+            <span class="pill pill-amber">code ready</span>
+          {% else %}
+            <span class="pill pill-grey">not running</span>
+          {% endif %}
+        </div>
+        <div class="cond-chips" style="margin:2px 0 6px">
+          <span class="cond-chip">{{ r.role }}</span>
+        </div>
+        <p style="margin:0 0 6px;font-size:13px">{{ r.detail }}</p>
+
+        {% if r.facts %}
+        <ul class="legend" style="display:block;margin:0 0 6px">
+          {% for f in r.facts %}
+            <li class="legend-item" style="display:block">
+              <span class="mono" style="font-size:12px">{{ f }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+
+        {% if r.fix %}
+          <div class="result-box" style="margin-top:4px">
+            <span class="fld-hint">To turn this green:</span>
+            <div class="mono" style="font-size:12px;word-break:break-all">{{ r.fix }}</div>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endfor %}
+
+<div class="card">
+  <div class="card-head">
+    <span class="card-title">What each state means</span>
+    <span class="card-sub">so the colours are not doing the arguing</span>
+  </div>
+  <dl class="kv">
+    <dt><span class="pill pill-green">live</span></dt>
+    <dd>A service answered on its port and returned real data in this probe.</dd>
+    <dt><span class="pill pill-amber">code ready</span></dt>
+    <dd>The integration is written and the dependency installed, but no service
+        is running right now. Start it and re-probe.</dd>
+    <dt><span class="pill pill-amber">local FS</span></dt>
+    <dd>Spark is writing Parquet through Hadoop's <code>FileSystem</code> API,
+        but against <code>file://</code>. Same code path as HDFS; the URI is
+        the only difference.</dd>
+    <dt><span class="pill pill-amber">embedded</span></dt>
+    <dd>Hive SQL and a metastore inside the Spark process. HiveQL works, but no
+        other tool can read the catalogue.</dd>
+  </dl>
+  <p class="fld-hint" style="margin-top:10px">
+    Start everything this machine can run with
+    <code>bash pipeline/start_cluster.sh</code>, then
+    <code>python verify_cluster.py</code> to capture the evidence. Full
+    instructions in <code>RUNBOOK.md</code>.
+  </p>
+</div>
+
+{% endblock %}

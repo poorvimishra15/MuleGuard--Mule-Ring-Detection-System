@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Batch layer not run{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">The batch layer has not run yet</h1>
+    <p class="page-sub">This site serves what Spark produced. That output is missing.</p>
+  </div>
+</div>
+<div class="notice notice-amber">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+  <span style="white-space:pre-wrap">{{ message }}</span>
+</div>
+<div class="card">
+  <div class="card-head"><span class="card-title">Fix it</span></div>
+  <div style="background:var(--card-2);border:1px solid var(--line);border-radius:var(--r);padding:14px;
+              font-family:var(--mono);font-size:12px;line-height:2;color:var(--ink-2)">
+    <div>pip install pyspark</div>
+    <div>python pipeline/spark_batch.py --input data/raw/unified_banking_transactions.csv.gz</div>
+  </div>
+  <p class="kpi-foot" style="margin-top:11px">
+    Needs Java 8, 11 or 17 on PATH. Takes about two minutes on two cores.
+    See <a href="{{ url_for('page_pipeline') }}" style="color:var(--violet);font-weight:600">Lambda Pipeline</a>.
+  </p>
+</div>
+{% endblock %}

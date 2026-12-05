@@ -1,0 +1,22 @@
+{
+  "captured_at": "2026-11-29 09:25:07",
+  "python": "3.13.18",
+  "hive": {
+    "ok": true,
+    "tables": [
+      "account_baseline",
+      "ring_catalogue",
+      "transactions"
+    ],
+    "row_count": 1876129,
+    "via": "beeline -u jdbc:hive2://localhost:10000"
+  },
+  "kafka": {
+    "ok": false,
+    "note": "no broker: KafkaConfigurationError"
+  },
+  "hadoop": {
+    "ok": false,
+    "note": "hdfs CLI unavailable or path missing"
+  }
+}

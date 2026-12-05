@@ -1,0 +1,681 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Analytics</h1>
+    <p class="page-sub">
+      Exploratory analysis of {{ "{:,}".format(ov.total_rows) }} transactions, aggregated by
+      Spark and served from <code>data/derived/analytics.json</code>.
+    </p>
+  </div>
+  <div class="page-actions">
+    <span class="pill pill-grey pill-plain mono">{{ "{:,}".format(ov.total_rows) }} rows</span>
+    <span class="pill pill-grey pill-plain mono">{{ "{:,}".format(ov.total_accounts) }} accounts</span>
+  </div>
+</div>
+
+<div class="tabs" id="anTabs">
+  <button class="is-on" data-tab="fraud">Fraud</button>
+  <button data-tab="amounts">Amounts &amp; timing</button>
+  <button data-tab="dormancy">Dormancy &amp; balances</button>
+  <button data-tab="quality">Data quality</button>
+  <button data-tab="live">Live window</button>
+</div>
+
+<!-- ───────── fraud ───────── -->
+<section data-panel="fraud">
+  <div class="grid g-4" style="margin-bottom:14px">
+    <div class="card card-flat">
+      <div class="card-sub">Labelled fraud</div>
+      <div class="kpi-value" style="font-size:22px">{{ "{:,}".format(ov.total_fraud) }}</div>
+      <div class="kpi-foot">{{ ov.fraud_pct }}% of all rows</div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Fraud among TRANSFERs</div>
+      <div class="kpi-value" style="font-size:22px">
+        {% for r in ch.fraud_by_type %}{% if r.txn_type == 'TRANSFER' %}{{ r.fraud_rate }}%{% endif %}{% endfor %}
+      </div>
+      <div class="kpi-foot">every labelled fraud is a TRANSFER</div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Mean fraud amount</div>
+      <div class="kpi-value" style="font-size:22px">
+        {% for r in ch.fraud_by_type %}{% if r.txn_type == 'TRANSFER' %}₹{{ "{:,.0f}".format(r.fraud_mean_amount) }}{% endif %}{% endfor %}
+      </div>
+      <div class="kpi-foot">
+        vs {% for r in ch.fraud_by_type %}{% if r.txn_type == 'TRANSFER' %}₹{{ "{:,.0f}".format(r.clean_mean_amount) }}{% endif %}{% endfor %} clean
+      </div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Fraud from wallets</div>
+      <div class="kpi-value" style="font-size:22px">
+        {% for r in ch.fraud_by_entity %}{% if r.entity == 'CUSTOMER_WALLET' %}{{ r.fraud_rate }}%{% endif %}{% endfor %}
+      </div>
+      <div class="kpi-foot">merchant agents: 0%</div>
+    </div>
+  </div>
+
+  <div class="notice notice-violet">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <span>
+      <b>Fraudulent transfers are smaller, not larger.</b> The mean fraudulent TRANSFER is
+      {% for r in ch.fraud_by_type %}{% if r.txn_type == 'TRANSFER' %}₹{{ "{:,.0f}".format(r.fraud_mean_amount) }}
+      against ₹{{ "{:,.0f}".format(r.clean_mean_amount) }}{% endif %}{% endfor %} for a clean one —
+      roughly half. Any rule that alerts on "unusually large" transfers would miss most of this,
+      which is exactly why the detector keys on behaviour over a window rather than on amount.
+    </span>
+  </div>
+
+  <div class="grid g-2" style="margin-bottom:14px">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Fraud by transaction type</span>
+        <span class="card-sub">clean vs labelled fraud</span>
+      </div>
+      <div class="chart-box"><canvas id="cFraudType"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Fraud by entity type</span>
+        <span class="card-sub">who the money moves from</span>
+      </div>
+      <div class="chart-box"><canvas id="cFraudEntity"></canvas></div>
+      <p class="kpi-foot" style="margin-top:10px">
+        Not one merchant-agent or bank-account transaction carries a PaySim fraud label. The entire
+        signal sits in customer wallets.
+      </p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Accounts with the most labelled fraud</span>
+      <span class="card-sub">top 40 by fraud count</span>
+    </div>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>Account</th><th>Namespace</th><th>Entity</th><th class="num">Txns</th>
+              <th class="num">Fraud</th><th class="num">Fraud %</th>
+              <th class="num">Median balance</th><th class="num">Idle days</th></tr>
+        </thead>
+        <tbody>
+          {% for r in ch.top_fraud_accounts[:25] %}
+          <tr class="clickable" onclick="location.href='/accounts/{{ r.account_key }}'">
+            <td><span class="acc-link">{{ r.account_key }}</span></td>
+            <td>{{ r.account_namespace }}</td>
+            <td>{{ r.entity_type }}</td>
+            <td class="num">{{ "{:,}".format(r.txn_count) }}</td>
+            <td class="num">{{ "{:,}".format(r.fraud_count) }}</td>
+            <td class="num">{{ "%.1f"|format(r.fraud_count / r.txn_count * 100) }}%</td>
+            <td class="num">₹{{ "{:,.0f}".format(r.median_balance) }}</td>
+            <td class="num">{{ r.dormancy_days }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── amounts ───────── -->
+<section data-panel="amounts" hidden>
+  <div class="grid g-2" style="margin-bottom:14px">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Amount distribution</span>
+        <span class="card-sub">log₁₀ scale, clean vs fraud</span>
+      </div>
+      <div class="chart-box"><canvas id="cAmount"></canvas></div>
+      <p class="kpi-foot" style="margin-top:10px">
+        The fraud distribution sits inside the clean one rather than to the right of it. Amount
+        alone does not separate the two populations.
+      </p>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Mobile money, daily</span>
+        <span class="card-sub">six dense days with fraud overlaid</span>
+      </div>
+      <div class="chart-box"><canvas id="cDailyMM"></canvas></div>
+    </div>
+  </div>
+
+  <div class="grid g-2">
+    <div class="card">
+      <div class="card-head"><span class="card-title">Volume by hour</span>
+        <span class="card-sub">fraud on its own axis</span></div>
+      <div class="chart-box chart-sm"><canvas id="cHour"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><span class="card-title">Volume by weekday</span></div>
+      <div class="chart-box chart-sm"><canvas id="cWeek"></canvas></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <div class="card-head">
+      <span class="card-title">Rails</span>
+      <span class="card-sub">bank channels and mobile-money transaction types</span>
+    </div>
+    <div class="grid g-2">
+      <div class="chart-box chart-sm"><canvas id="cBankRails"></canvas></div>
+      <div class="chart-box chart-sm"><canvas id="cMMRails"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── dormancy ───────── -->
+<section data-panel="dormancy" hidden>
+  <div class="notice notice-amber">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+    <span>
+      <b>Do not compare balances across namespaces.</b> Bank rows carry no balance column, so a
+      bank account's "median balance" is a median-amount-received proxy; mobile-money accounts
+      carry a real observed balance. Comparing dormant (all bank) against active (mostly mobile
+      money) would show a 200× gap that is pure units. The table below splits by namespace so the
+      comparison is like for like.
+    </span>
+  </div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-head">
+      <span class="card-title">Balance by namespace and dormancy</span>
+      <span class="card-sub">the fair comparison</span>
+    </div>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead><tr><th>Namespace</th><th>Dormant</th><th>Balance basis</th><th class="num">Accounts</th>
+                   <th class="num">25th</th><th class="num">Median</th><th class="num">75th</th></tr></thead>
+        <tbody>
+          {% for r in ch.balance_by_namespace %}
+          <tr>
+            <td class="strong">{{ r.namespace }}</td>
+            <td>{% if r.is_dormant %}<span class="pill pill-amber">dormant</span>{% else %}<span class="pill pill-green">active</span>{% endif %}</td>
+            <td class="mono" style="font-size:11px">{{ r.basis }}</td>
+            <td class="num">{{ "{:,}".format(r.accounts) }}</td>
+            <td class="num">₹{{ "{:,.0f}".format(r.p25) }}</td>
+            <td class="num">₹{{ "{:,.0f}".format(r.median) }}</td>
+            <td class="num">₹{{ "{:,.0f}".format(r.p75) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="kpi-foot" style="margin-top:11px">
+      Within the bank namespace the gap is real and usable: dormant accounts sit at a median of
+      {% for r in ch.balance_by_namespace %}{% if r.namespace=='BANK' and r.is_dormant %}₹{{ "{:,.0f}".format(r.median) }}{% endif %}{% endfor %}
+      against
+      {% for r in ch.balance_by_namespace %}{% if r.namespace=='BANK' and not r.is_dormant %}₹{{ "{:,.0f}".format(r.median) }}{% endif %}{% endfor %}
+      for active ones. That ratio is what makes an inflow-multiple rule sharp.
+      No mobile-money account is dormant at all — the PaySim window is only six days long, so the
+      dormancy signal cannot exist there.
+    </p>
+  </div>
+
+  <div class="grid g-2">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Days since last activity</span>
+        <span class="card-sub">all {{ "{:,}".format(ov.total_accounts) }} accounts, log scale</span>
+      </div>
+      <div class="chart-box"><canvas id="cDormancy"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Median balance vs idle days</span>
+        <span class="card-sub">2,500-account sample</span>
+      </div>
+      <div class="chart-box"><canvas id="cScatter"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── quality ───────── -->
+<section data-panel="quality" hidden>
+  <div class="grid g-4" style="margin-bottom:14px">
+    <div class="card card-flat">
+      <div class="card-sub">Rows with a quality flag</div>
+      <div class="kpi-value" style="font-size:22px">{{ "{:,}".format(ov.quality.flagged) }}</div>
+      <div class="kpi-foot">{{ ov.quality.pct }}% of all rows</div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Rows with a real balance</div>
+      <div class="kpi-value" style="font-size:22px">{{ "{:,}".format(ov.quality.with_balance) }}</div>
+      <div class="kpi-foot">mobile money only</div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Derived timestamps</div>
+      <div class="kpi-value" style="font-size:22px">{{ "{:,}".format(ov.quality.derived_ts) }}</div>
+      <div class="kpi-foot">from PaySim hour index</div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Balance mismatches</div>
+      <div class="kpi-value" style="font-size:22px">
+        {% for r in ch.balance_status %}{% if r.status == 'MISMATCH' %}{{ "{:,}".format(r.n) }}{% endif %}{% endfor %}
+      </div>
+      <div class="kpi-foot">sender debit ≠ amount</div>
+    </div>
+  </div>
+
+  <div class="notice notice-violet">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <span>
+      <b>A quality flag barely predicts fraud, and it is worth saying so.</b> There are
+      {% for r in ch.balance_status %}{% if r.status=='MISMATCH' %}{{ "{:,}".format(r.n) }}{% endif %}{% endfor %}
+      balance mismatches and {{ "{:,}".format(ov.by_source.mobile_money.fraud_rows) }} fraud rows —
+      close enough to look causal. It is not: flagged rows run at
+      {% for r in ch.quality_headline %}{% if r.flagged %}{{ r.fraud_rate }}%{% endif %}{% endfor %}
+      fraud against
+      {% for r in ch.quality_headline %}{% if not r.flagged %}{{ r.fraud_rate }}%{% endif %}{% endfor %}
+      for clean rows. Individual flags vary more than the headline does, so they are weak features
+      at best, not a detector.
+    </span>
+  </div>
+
+  <div class="grid g-2">
+    <div class="card">
+      <div class="card-head"><span class="card-title">Sender balance status</span></div>
+      <div class="chart-box chart-sm"><canvas id="cBalStatus"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Fraud rate by quality flag</span>
+        <span class="card-sub">mobile money</span>
+      </div>
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead><tr><th>Flag</th><th class="num">Rows</th><th class="num">Fraud</th><th class="num">Rate</th></tr></thead>
+          <tbody>
+            {% for r in ch.quality_vs_fraud %}
+            <tr>
+              <td class="mono" style="font-size:11px">{{ r.flag }}</td>
+              <td class="num">{{ "{:,}".format(r.n) }}</td>
+              <td class="num">{{ "{:,}".format(r.fraud) }}</td>
+              <td class="num">
+                <span class="pill {% if r.fraud_rate > 12 %}pill-red{% elif r.fraud_rate > 9 %}pill-amber{% else %}pill-grey{% endif %}">{{ r.fraud_rate }}%</span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── live ───────── -->
+<section data-panel="live" hidden>
+  <div class="grid g-4" style="margin-bottom:14px">
+    <div class="card card-flat">
+      <div class="card-sub">Transactions</div>
+      <div class="kpi-value" style="font-size:22px">{{ "{:,}".format(live.txn_count) }}</div>
+      <div class="kpi-foot">{{ live.window_minutes }} minute window</div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Ring transactions</div>
+      <div class="kpi-value" style="font-size:22px">{{ live.fraud_count }}</div>
+      <div class="kpi-foot">{{ live.fraud_pct }}% of traffic</div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Mean normal</div>
+      <div class="kpi-value" style="font-size:22px">₹{{ "{:,.0f}".format(live.normal_mean) }}</div>
+    </div>
+    <div class="card card-flat">
+      <div class="card-sub">Mean ring leg</div>
+      <div class="kpi-value" style="font-size:22px">₹{{ "{:,.0f}".format(live.fraud_mean) }}</div>
+      <div class="kpi-foot">{{ "%.1f"|format(live.fraud_mean / live.normal_mean) }}× separation only</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-head">
+      <span class="card-title">Every transaction in the replay window</span>
+      <span class="card-sub">grey = normal (sampled) · violet = labelled ring leg</span>
+    </div>
+    <div class="chart-box chart-lg"><canvas id="cLiveScatter"></canvas></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Throughput per minute</span>
+      <span class="card-sub">ring legs on their own axis</span>
+    </div>
+    <div class="chart-box"><canvas id="cPerMin"></canvas></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CH = JSON.parse(decodeURIComponent('{{ ch|tojson|urlencode }}'.replace(/\+/g, '%20')));
+const LIVE = JSON.parse(decodeURIComponent('{{ live|tojson|urlencode }}'.replace(/\+/g, '%20')));
+
+$$('#anTabs button').forEach((b) => {
+  b.addEventListener('click', () => {
+    $$('#anTabs button').forEach((o) => o.classList.toggle('is-on', o === b));
+    $$('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
+  });
+});
+
+/* ── fraud ── */
+const ft = CH.fraud_by_type.filter((r) => r.n > 0);
+draw('cFraudType', {
+  type: 'bar',
+  data: {
+    labels: ft.map((r) => r.txn_type),
+    datasets: [
+      { label: 'Clean', data: ft.map((r) => r.n - r.fraud), backgroundColor: C.violet200, borderRadius: 4, stack: 'a' },
+      { label: 'Fraud', data: ft.map((r) => r.fraud), backgroundColor: C.red, borderRadius: 4, stack: 'a' },
+    ],
+  },
+  options: {
+    plugins: {
+      legend: { display: true, position: 'top', align: 'end',
+                labels: { usePointStyle: true, pointStyle: 'rectRounded', boxWidth: 8, padding: 10 } },
+      tooltip: { ...TIP, callbacks: {
+        label: (it) => `${it.dataset.label}: ${num(it.parsed.y)}`,
+        afterBody: (it) => `fraud rate ${ft[it[0].dataIndex].fraud_rate}%`,
+      } },
+    },
+    scales: {
+      x: { stacked: true, grid: NOGRID, ticks: { ...TICK, maxRotation: 0 } },
+      y: { stacked: true, grid: GRID, border: { display: false },
+           ticks: { ...TICK, maxTicksLimit: 6, callback: num } },
+    },
+  },
+});
+
+draw('cFraudEntity', {
+  type: 'bar',
+  data: {
+    labels: CH.fraud_by_entity.map((r) => r.entity),
+    datasets: [
+      { label: 'Clean', data: CH.fraud_by_entity.map((r) => r.n - r.fraud), backgroundColor: C.violet200, borderRadius: 4, stack: 'a' },
+      { label: 'Fraud', data: CH.fraud_by_entity.map((r) => r.fraud), backgroundColor: C.red, borderRadius: 4, stack: 'a' },
+    ],
+  },
+  options: {
+    indexAxis: 'y',
+    plugins: {
+      legend: { display: true, position: 'top', align: 'end',
+                labels: { usePointStyle: true, pointStyle: 'rectRounded', boxWidth: 8, padding: 10 } },
+      tooltip: { ...TIP, callbacks: {
+        label: (it) => `${it.dataset.label}: ${num(it.parsed.x)}`,
+        afterBody: (it) => `fraud rate ${CH.fraud_by_entity[it[0].dataIndex].fraud_rate}%`,
+      } },
+    },
+    scales: {
+      x: { stacked: true, grid: GRID, border: { display: false }, ticks: { ...TICK, maxTicksLimit: 5, callback: num } },
+      y: { stacked: true, grid: NOGRID, ticks: { font: { size: 10 } } },
+    },
+  },
+});
+
+/* ── amounts ── */
+draw('cAmount', {
+  type: 'bar',
+  data: {
+    labels: CH.amount_hist.labels,
+    datasets: [
+      { label: 'Clean', data: CH.amount_hist.clean, backgroundColor: C.violet200,
+        borderRadius: 1, barPercentage: 1, categoryPercentage: 0.97, stack: 'a' },
+      { label: 'Fraud', data: CH.amount_hist.fraud, backgroundColor: C.red,
+        borderRadius: 1, barPercentage: 1, categoryPercentage: 0.97, stack: 'a' },
+    ],
+  },
+  options: {
+    plugins: {
+      legend: { display: true, position: 'top', align: 'end',
+                labels: { usePointStyle: true, pointStyle: 'rectRounded', boxWidth: 8, padding: 10 } },
+      tooltip: { ...TIP, callbacks: {
+        title: (it) => `≈ ₹${num(Math.pow(10, Number(it[0].label)))}`,
+        label: (it) => `${it.dataset.label}: ${num(it.parsed.y)}`,
+      } },
+    },
+    scales: {
+      x: { stacked: true, grid: NOGRID, ticks: { ...TICK, maxTicksLimit: 10, maxRotation: 0 },
+           title: { display: true, text: 'log₁₀(amount)', color: C.ink3, font: { size: 10 } } },
+      y: { stacked: true, type: 'logarithmic', min: 1, grid: GRID, border: { display: false },
+           ticks: { ...TICK, callback: logTick, autoSkip: false } },
+    },
+  },
+});
+
+draw('cDailyMM', {
+  type: 'bar',
+  data: {
+    labels: CH.daily_mm.labels,
+    datasets: [
+      { type: 'bar', label: 'All', data: CH.daily_mm.total, backgroundColor: C.violet200,
+        borderRadius: 4, yAxisID: 'y', order: 2 },
+      { type: 'line', label: 'Fraud', data: CH.daily_mm.fraud, borderColor: C.red,
+        backgroundColor: C.red, borderWidth: 2, pointRadius: 3, tension: 0.2, yAxisID: 'y1', order: 1 },
+    ],
+  },
+  options: {
+    plugins: {
+      legend: { display: true, position: 'top', align: 'end',
+                labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, padding: 10 } },
+      tooltip: { ...TIP, mode: 'index', intersect: false },
+    },
+    scales: {
+      x: { grid: NOGRID, ticks: { ...TICK, maxRotation: 0 } },
+      y: { position: 'left', grid: GRID, border: { display: false }, beginAtZero: true,
+           ticks: { ...TICK, maxTicksLimit: 6, callback: num } },
+      y1: { position: 'right', grid: NOGRID, border: { display: false }, beginAtZero: true,
+            ticks: { ...TICK, maxTicksLimit: 5, color: C.red, callback: num } },
+    },
+  },
+});
+
+function dualBar(id, src, label) {
+  draw(id, {
+    type: 'bar',
+    data: {
+      labels: src.labels,
+      datasets: [
+        { type: 'bar', label: 'All', data: src.total, backgroundColor: C.violet200,
+          borderRadius: 3, yAxisID: 'y', order: 2 },
+        { type: 'line', label: 'Fraud', data: src.fraud, borderColor: C.red,
+          backgroundColor: C.red, borderWidth: 1.8, pointRadius: 2, tension: 0.2,
+          yAxisID: 'y1', order: 1 },
+      ],
+    },
+    options: {
+      plugins: {
+        legend: { display: true, position: 'top', align: 'end',
+                  labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, padding: 10 } },
+        tooltip: { ...TIP, mode: 'index', intersect: false },
+      },
+      scales: {
+        x: { grid: NOGRID, ticks: { ...TICK, maxTicksLimit: 12, maxRotation: 0 } },
+        y: { position: 'left', grid: GRID, border: { display: false }, beginAtZero: true,
+             ticks: { ...TICK, maxTicksLimit: 5, callback: num } },
+        y1: { position: 'right', grid: NOGRID, border: { display: false }, beginAtZero: true,
+              ticks: { ...TICK, maxTicksLimit: 4, color: C.red, callback: num } },
+      },
+    },
+  });
+}
+dualBar('cHour', CH.hourly);
+dualBar('cWeek', CH.weekday);
+
+draw('cBankRails', {
+  type: 'doughnut',
+  data: { labels: CH.bank_rails.labels,
+          datasets: [{ data: CH.bank_rails.counts,
+                       backgroundColor: [C.violet, C.orange, C.amber, C.teal, C.blue],
+                       borderWidth: 0, hoverOffset: 6 }] },
+  options: {
+    cutout: '62%',
+    plugins: {
+      legend: { display: true, position: 'right', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, padding: 9, font: { size: 10.5 } } },
+      title: { display: true, text: 'Bank channels', color: C.ink2, font: { size: 11, weight: '700' } },
+      tooltip: { ...TIP, callbacks: { label: (it) => `${num(it.parsed)} txns` } },
+    },
+  },
+});
+
+draw('cMMRails', {
+  type: 'doughnut',
+  data: { labels: CH.mm_rails.labels,
+          datasets: [{ data: CH.mm_rails.counts,
+                       backgroundColor: [C.violet, C.orange, C.amber, C.teal, C.blue],
+                       borderWidth: 0, hoverOffset: 6 }] },
+  options: {
+    cutout: '62%',
+    plugins: {
+      legend: { display: true, position: 'right', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, padding: 9, font: { size: 10.5 } } },
+      title: { display: true, text: 'Mobile money types', color: C.ink2, font: { size: 11, weight: '700' } },
+      tooltip: { ...TIP, callbacks: {
+        label: (it) => `${num(it.parsed)} txns`,
+        afterLabel: (it) => `fraud rate ${CH.mm_rails.fraud_rate[it.dataIndex]}%`,
+      } },
+    },
+  },
+});
+
+/* ── dormancy ── */
+draw('cDormancy', {
+  type: 'bar',
+  data: {
+    labels: CH.dormancy_hist.labels,
+    datasets: [{
+      data: CH.dormancy_hist.counts.map((c) => c > 0 ? c : null),
+      backgroundColor: CH.dormancy_hist.labels.map((v) => Number(v) >= 90 ? C.orange : C.violet200),
+      borderRadius: 3, barPercentage: 1, categoryPercentage: 0.94,
+    }],
+  },
+  options: {
+    plugins: { tooltip: { ...TIP, callbacks: {
+      title: (it) => `${it[0].label}–${Number(it[0].label) + 29} idle days`,
+      label: (it) => `${num(it.parsed.y)} accounts`,
+    } } },
+    scales: {
+      x: { grid: NOGRID, ticks: { ...TICK, maxTicksLimit: 10, maxRotation: 0 },
+           title: { display: true, text: 'days since last activity', color: C.ink3, font: { size: 10 } } },
+      y: { type: 'logarithmic', min: 1, grid: GRID, border: { display: false },
+           ticks: { ...TICK, callback: logTick, autoSkip: false } },
+    },
+  },
+});
+
+draw('cScatter', {
+  type: 'scatter',
+  data: {
+    datasets: [
+      { label: 'Active', data: CH.balance_scatter.active,
+        backgroundColor: 'rgba(154,151,174,.35)', pointRadius: 2.4, pointHoverRadius: 5 },
+      { label: 'Dormant', data: CH.balance_scatter.dormant,
+        backgroundColor: 'rgba(240,123,63,.65)', pointRadius: 3.2, pointHoverRadius: 6 },
+    ],
+  },
+  options: {
+    plugins: {
+      legend: { display: true, position: 'top', align: 'end',
+                labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, padding: 10 } },
+      tooltip: { ...TIP, callbacks: { label: (it) => `${num(it.parsed.x)} idle days · ₹${num(it.parsed.y)}` } },
+    },
+    scales: {
+      x: { grid: GRID, border: { display: false }, ticks: TICK,
+           title: { display: true, text: 'idle days', color: C.ink3, font: { size: 10 } } },
+      y: { type: 'logarithmic', grid: GRID, border: { display: false },
+           ticks: { ...TICK, callback: logTick, autoSkip: false },
+           title: { display: true, text: 'median balance (log, mixed basis)', color: C.ink3, font: { size: 10 } } },
+    },
+  },
+});
+
+/* ── quality ── */
+draw('cBalStatus', {
+  type: 'bar',
+  data: {
+    labels: CH.balance_status.map((r) => r.status),
+    datasets: [{ data: CH.balance_status.map((r) => r.n),
+                 backgroundColor: CH.balance_status.map((r) =>
+                   r.status === 'OK' ? C.green : r.status === 'MISMATCH' ? C.red : C.violet200),
+                 borderRadius: 5, barPercentage: 0.66 }],
+  },
+  options: {
+    indexAxis: 'y',
+    plugins: { tooltip: { ...TIP, callbacks: {
+      label: (it) => `${num(it.parsed.x)} rows (${CH.balance_status[it.dataIndex].pct}%)` } } },
+    scales: {
+      x: { grid: GRID, border: { display: false }, ticks: { ...TICK, maxTicksLimit: 5, callback: num } },
+      y: { grid: NOGRID, ticks: { font: { size: 10 } } },
+    },
+  },
+});
+
+/* ── live ── */
+const toSec = (hms) => { const [h, m, s] = hms.split(':').map(Number); return h * 3600 + m * 60 + s; };
+const allPts = LIVE.scatter_normal.concat(LIVE.scatter_fraud);
+const t0 = allPts.length ? Math.min(...allPts.map((p) => toSec(p.x))) : 0;
+const clockAt = (mins) => {
+  const t = t0 + mins * 60;
+  return `${String(Math.floor(t / 3600) % 24).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`;
+};
+const pt = (p) => ({ x: (toSec(p.x) - t0) / 60, y: p.y, _t: p.x, _r: p.ring });
+
+draw('cLiveScatter', {
+  type: 'scatter',
+  data: {
+    datasets: [
+      { label: `Normal (sampled)`, data: LIVE.scatter_normal.map(pt),
+        backgroundColor: 'rgba(154,151,174,.32)', pointRadius: 2.2, pointHoverRadius: 5 },
+      { label: `Ring legs (${LIVE.fraud_count})`, data: LIVE.scatter_fraud.map(pt),
+        backgroundColor: C.violet, pointRadius: 4.4, pointHoverRadius: 8 },
+    ],
+  },
+  options: {
+    plugins: {
+      legend: { display: true, position: 'top', align: 'end',
+                labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, padding: 12 } },
+      tooltip: { ...TIP, callbacks: {
+        title: (it) => it[0].raw._t,
+        label: (it) => it.raw._r ? [`₹${num(it.raw.y)}`, `ring ${it.raw._r}`] : `₹${num(it.raw.y)}`,
+      } },
+    },
+    scales: {
+      x: { type: 'linear', grid: NOGRID,
+           ticks: { ...TICK, maxTicksLimit: 12, maxRotation: 0, callback: (v) => clockAt(v) } },
+      y: { type: 'logarithmic', grid: GRID, border: { display: false },
+           ticks: { ...TICK, callback: logTick, autoSkip: false },
+           title: { display: true, text: 'amount (log)', color: C.ink3, font: { size: 10 } } },
+    },
+  },
+});
+
+draw('cPerMin', {
+  type: 'bar',
+  data: {
+    labels: LIVE.per_minute.labels,
+    datasets: [
+      { type: 'bar', label: 'All transactions', data: LIVE.per_minute.total,
+        backgroundColor: C.violet200, borderRadius: 2, barPercentage: 1,
+        categoryPercentage: 0.95, yAxisID: 'y', order: 2 },
+      { type: 'line', label: 'Ring legs', data: LIVE.per_minute.fraud,
+        borderColor: C.orange, backgroundColor: C.orange, borderWidth: 1.8,
+        pointRadius: 2.2, tension: 0.2, yAxisID: 'y1', order: 1 },
+    ],
+  },
+  options: {
+    plugins: {
+      legend: { display: true, position: 'top', align: 'end',
+                labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, padding: 12 } },
+      tooltip: { ...TIP, mode: 'index', intersect: false },
+    },
+    scales: {
+      x: { grid: NOGRID, ticks: { ...TICK, maxTicksLimit: 12, maxRotation: 0 } },
+      y: { position: 'left', grid: GRID, border: { display: false }, beginAtZero: true,
+           ticks: { ...TICK, maxTicksLimit: 6 } },
+      y1: { position: 'right', grid: NOGRID, border: { display: false }, beginAtZero: true,
+            ticks: { ...TICK, maxTicksLimit: 5, precision: 0, color: C.orange } },
+    },
+  },
+});
+</script>
+{% endblock %}

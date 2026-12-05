@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Dashboard</h1>
+  </div>
+  <div class="page-actions">
+    <span class="pill pill-grey pill-plain mono">Spark {{ ov.manifest.spark_version }} · {{ ov.manifest.generated_at[:10] }}</span>
+    <a class="btn btn-primary" href="{{ url_for('page_console') }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 3 14 9-14 9z"/></svg>
+      Open live console
+    </a>
+  </div>
+</div>
+
+<!-- KPI row -->
+<div class="grid g-4" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Transactions analysed</span>
+      <span class="card-head-right card-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>
+      </span>
+    </div>
+    <div class="kpi-value">{{ "{:,}".format(ov.total_rows) }}</div>
+    <div class="kpi-foot">
+      {{ "{:,}".format(ov.by_source.mobile_money.rows) }} mobile money ·
+      {{ "{:,}".format(ov.by_source.bank_historical_ledger.rows + ov.by_source.bank_live_stream.rows) }} bank
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Labelled fraud</span>
+      <span class="card-head-right card-icon ci-red">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+      </span>
+    </div>
+    <div class="kpi-row">
+      <span class="kpi-value">{{ "{:,}".format(ov.total_fraud) }}</span>
+      <span class="trend trend-down">{{ ov.fraud_pct }}%</span>
+    </div>
+    <div class="kpi-foot">{{ "{:,}".format(ov.by_source.mobile_money.fraud_rows) }} PaySim fraud + {{ ov.by_source.bank_live_stream.fraud_rows }} ring legs</div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Dormant accounts</span>
+      <span class="card-head-right card-icon ci-amber">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      </span>
+    </div>
+    <div class="kpi-row">
+      <span class="kpi-value">{{ ov.account_summary.dormant }}</span>
+      <span class="trend trend-flat">{{ ov.account_summary.dormant_pct }}%</span>
+    </div>
+    <div class="kpi-foot">of {{ "{:,}".format(ov.total_accounts) }} accounts — all in the bank namespace</div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Mule rings</span>
+      <span class="card-head-right card-icon ci-green">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="18" r="2.6"/><circle cx="19" cy="18" r="2.6"/><path d="M12 7.6 6.4 15.6M17.6 15.6 12 7.6M7.6 18h8.8"/></svg>
+      </span>
+    </div>
+    <div class="kpi-value">{{ rings|length }}</div>
+    <div class="kpi-foot">in the {{ live.window_minutes }}-minute replay window · <span id="kpiStopped">open the console to see detection</span></div>
+  </div>
+</div>
+
+<!-- sources -->
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head">
+    <span class="card-title">Where the data comes from</span>
+    <span class="card-sub">three sources, two schemas, one conformed warehouse</span>
+    <span class="card-head-right"><a class="btn btn-sm" href="{{ url_for('page_data') }}">Details</a></span>
+  </div>
+  <div class="table-wrap">
+    <table class="tbl">
+      <thead>
+        <tr><th>Source</th><th class="num">Rows</th><th class="num">Share</th><th class="num">Senders</th>
+            <th class="num">Median amount</th><th class="num">Total value</th><th class="num">Fraud</th>
+            <th>Covers</th><th>Timestamps</th></tr>
+      </thead>
+      <tbody>
+        {% for s in ov.sources %}
+        <tr>
+          <td class="strong">{{ s.label }}</td>
+          <td class="num">{{ "{:,}".format(s.rows) }}</td>
+          <td class="num">{{ s.pct }}%</td>
+          <td class="num">{{ "{:,}".format(s.senders) }}</td>
+          <td class="num">₹{{ "{:,.0f}".format(s.median_amount) }}</td>
+          <td class="num">₹{{ "{:,.0f}".format(s.total_value) }}</td>
+          <td class="num">{% if s.fraud_rows %}<span class="pill pill-red">{{ "{:,}".format(s.fraud_rows) }}</span>{% else %}—{% endif %}</td>
+          <td class="mono" style="font-size:11.5px">{{ s.first_event[:10] }} → {{ s.last_event[:10] }}</td>
+          <td>{% if s.timestamp_origin == 'source' %}<span class="pill pill-green">real</span>{% else %}<span class="pill pill-amber">derived</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="kpi-foot" style="margin-top:11px">
+    PaySim rows carry an hour index rather than a clock time, so their timestamps are derived from
+    that step anchored at {{ ov.manifest.paysim_epoch[:10] }}. The warehouse records which is which
+    in a <code>timestamp_origin</code> column rather than silently blending them.
+  </p>
+</div>
+
+<!-- charts -->
+<div class="grid g-2-1" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Transaction volume by month</span>
+      <span class="card-sub">log scale — the two sources differ by two orders of magnitude</span>
+    </div>
+    <div class="chart-box"><canvas id="cMonthly"></canvas></div>
+    <div class="legend" id="monthlyLegend"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Fraud by transaction type</span>
+      <span class="card-sub">mobile money</span>
+    </div>
+    <div class="chart-box chart-sm"><canvas id="cFraudType"></canvas></div>
+    <p class="kpi-foot" style="margin-top:10px">
+      Every one of the {{ "{:,}".format(ov.by_source.mobile_money.fraud_rows) }} labelled fraud
+      transactions is a <b>TRANSFER</b>. No PAYMENT, DEPOSIT or WITHDRAWAL is ever labelled fraud.
+    </p>
+  </div>
+</div>
+
+<!-- rings + geography -->
+<div class="grid g-2-1">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Mule rings in the replay window</span>
+      <span class="card-head-right"><a class="btn btn-sm" href="{{ url_for('page_rings') }}">View all</a></span>
+    </div>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>Ring</th><th>Hub</th><th class="num">Idle days</th><th class="num">Median bal.</th>
+              <th class="num">Inflow</th><th class="num">Ratio</th><th class="num">Fan-out</th><th class="num">Span</th></tr>
+        </thead>
+        <tbody>
+          {% for r in rings %}
+          <tr class="clickable" data-href="{{ url_for('page_ring_detail', ring_id=r.ring_id) }}" onclick="location.href=this.dataset.href">
+            <td class="strong">{{ r.ring_id }}</td>
+            <td><span class="acc-link">{{ r.hub }}</span></td>
+            <td class="num">{{ r.hub_dormancy_days }}</td>
+            <td class="num">₹{{ "{:,.0f}".format(r.hub_median_balance) }}</td>
+            <td class="num">₹{{ "{:,.0f}".format(r.inflow) }}</td>
+            <td class="num">{{ r.inflow_ratio }}×</td>
+            <td class="num">{{ r.distinct_targets }}</td>
+            <td class="num">{{ r.span_seconds }}s</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="kpi-foot" style="margin-top:11px">
+      Each hub sat idle {{ rings|map(attribute='hub_dormancy_days')|min }}–{{ rings|map(attribute='hub_dormancy_days')|max }} days,
+      then took {{ rings|map(attribute='inflow_ratio')|min }}–{{ rings|map(attribute='inflow_ratio')|max }}× its median balance
+      and dispersed it in {{ rings|map(attribute='span_seconds')|min }}–{{ rings|map(attribute='span_seconds')|max }} seconds.
+    </p>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Top booking countries</span>
+      <span class="card-head-right"><a class="btn btn-sm" href="{{ url_for('page_geography') }}">Map</a></span>
+    </div>
+    <div class="notice notice-amber" style="margin-bottom:12px;padding:10px 12px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+      <span>Country is a <b>synthetic</b> attribution — the dataset has no location field.</span>
+    </div>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead><tr><th>Country</th><th class="num">Txns</th><th class="num">Hubs</th></tr></thead>
+        <tbody>
+          {% for row in geo.rows[:8] %}
+          <tr>
+            <td class="strong">{{ row.country }}</td>
+            <td class="num">{{ "{:,}".format(row.txns) }}</td>
+            <td class="num">{% if row.ring_hubs %}<span class="pill pill-red">{{ row.ring_hubs }}</span>{% else %}—{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script id="dashboard-chart-data" type="application/json">{{ ch|tojson }}</script>
+<script>
+const CH = JSON.parse(document.getElementById('dashboard-chart-data').textContent);
+
+const SRC_COLOR = { mobile_money: C.violet, bank_historical_ledger: C.orange, bank_live_stream: C.teal };
+
+draw('cMonthly', {
+  type: 'bar',
+  data: {
+    labels: CH.monthly.labels,
+    datasets: CH.monthly.series.map((s) => ({
+      label: s.label,
+      data: s.data.map((v) => v || null),
+      backgroundColor: SRC_COLOR[s.source] || C.violet200,
+      borderRadius: 4,
+      barPercentage: 0.9,
+      categoryPercentage: 0.82,
+    })),
+  },
+  options: {
+    plugins: {
+      tooltip: { ...TIP, callbacks: { label: (it) => `${it.dataset.label}: ${num(it.parsed.y)}` } },
+    },
+    scales: {
+      x: { stacked: true, grid: NOGRID, ticks: { ...TICK, maxRotation: 0, maxTicksLimit: 14 } },
+      y: {
+        type: 'logarithmic', grid: GRID, border: { display: false },
+        ticks: { ...TICK, callback: logTick, autoSkip: false },
+      },
+    },
+  },
+});
+
+$('#monthlyLegend').innerHTML = CH.monthly.series.map((s) =>
+  `<span class="legend-item"><span class="legend-dot" style="background:${SRC_COLOR[s.source] || C.violet200}"></span>${esc(s.label)}</span>`
+).join('');
+
+const ft = CH.fraud_by_type.filter((r) => r.n > 0);
+draw('cFraudType', {
+  type: 'bar',
+  data: {
+    labels: ft.map((r) => r.txn_type),
+    datasets: [
+      { label: 'Clean', data: ft.map((r) => r.n - r.fraud), backgroundColor: C.violet200,
+        borderRadius: 4, stack: 'a' },
+      { label: 'Fraud', data: ft.map((r) => r.fraud), backgroundColor: C.red,
+        borderRadius: 4, stack: 'a' },
+    ],
+  },
+  options: {
+    indexAxis: 'y',
+    plugins: {
+      legend: { display: true, position: 'top', align: 'end',
+                labels: { usePointStyle: true, pointStyle: 'rectRounded', boxWidth: 8, padding: 10 } },
+      tooltip: { ...TIP, callbacks: {
+        label: (it) => `${it.dataset.label}: ${num(it.parsed.x)}`,
+        afterBody: (it) => `fraud rate ${ft[it[0].dataIndex].fraud_rate}%`,
+      } },
+    },
+    scales: {
+      x: { stacked: true, grid: GRID, border: { display: false },
+           ticks: { ...TICK, maxTicksLimit: 5, callback: num } },
+      y: { stacked: true, grid: NOGRID, ticks: { font: { size: 10.5 } } },
+    },
+  },
+});
+
+// Reflect live enforcement if the console has been running.
+(async () => {
+  try {
+    const d = await api('/api/poll?since=999999999');
+    const s = d.summary;
+    if (s.laundering_stopped > 0) {
+      $('#kpiStopped').innerHTML =
+        `<b style="color:var(--green)">${money(s.laundering_value_stopped)} stopped</b> so far`;
+    }
+  } catch { /* console not started yet */ }
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,20 @@
+# MuleGuard — web console (serving layer)
+#
+# Flask is the only requirement for the website. It reads what the Spark batch
+# job already produced, so no Java and no cluster are needed to browse the
+# dashboards or run the live detection console.
+
+Flask>=3.0,<4.0
+
+# ---------------------------------------------------------------------------
+# PIPELINE EXTRAS — install these only to re-run the big-data layers yourself.
+#
+#   pip install pyspark==3.5.3 kafka-python
+#
+# pyspark       : batch layer (pipeline/spark_batch.py) and the Structured
+#                 Streaming engine (pipeline/spark_stream.py). Needs a JDK
+#                 (Java 8, 11 or 17) on PATH.
+# kafka-python  : producer and the containment-topic sink
+#                 (pipeline/kafka_producer.py). Needs a broker —
+#                 cd pipeline && docker compose up -d
+# ---------------------------------------------------------------------------

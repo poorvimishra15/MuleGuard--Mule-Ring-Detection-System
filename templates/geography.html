@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block title %}Geography{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Geography</h1>
+    <p class="page-sub">
+      Where accounts, traffic and ring hubs sit across {{ geo.totals.countries }} booking countries.
+    </p>
+  </div>
+  <div class="page-actions">
+    <div class="seg" id="metricSeg">
+      <button data-metric="txns" class="is-on">Volume</button>
+      <button data-metric="fraud_txns">Fraud</button>
+      <button data-metric="ring_hubs">Ring hubs</button>
+      <button data-metric="dormant">Dormant</button>
+    </div>
+  </div>
+</div>
+
+
+<div class="grid g-2-1" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title" id="mapTitle">Transaction volume by country</span>
+      <span class="card-sub" id="mapSub">darker means more</span>
+    </div>
+    <div class="map-wrap" id="mapWrap">
+      <div class="map-tip" id="mapTip"></div>
+    </div>
+    <div class="map-scale">
+      <span class="map-scale-l" id="scaleMin">0</span>
+      <span class="map-scale-bar"></span>
+      <span class="map-scale-l" id="scaleMax">—</span>
+      <span class="map-scale-l" style="margin-left:auto" id="scaleNote"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="card-title">Totals</span></div>
+    <div class="grid" style="gap:11px">
+      <div class="card card-flat" style="padding:13px 15px">
+        <div class="card-sub">Countries represented</div>
+        <div class="kpi-value" style="font-size:22px">{{ geo.totals.countries }}</div>
+      </div>
+      <div class="card card-flat" style="padding:13px 15px">
+        <div class="card-sub">Live transactions mapped</div>
+        <div class="kpi-value" style="font-size:22px">{{ "{:,}".format(geo.totals.txns) }}</div>
+      </div>
+      <div class="card card-flat" style="padding:13px 15px">
+        <div class="card-sub">Labelled fraud</div>
+        <div class="kpi-value" style="font-size:22px">{{ "{:,}".format(geo.totals.fraud_txns) }}</div>
+      </div>
+      <div class="card card-flat" style="padding:13px 15px">
+        <div class="card-sub">Ring hubs located</div>
+        <div class="kpi-value" style="font-size:22px">{{ geo.totals.ring_hubs }}</div>
+        <div class="kpi-foot">spread across {{ geo.rows|selectattr('ring_hubs')|list|length }} countries</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <span class="card-title">Country breakdown</span>
+    <span class="card-head-right">
+      <input type="search" id="geoSearch" placeholder="Filter countries…" style="width:200px">
+    </span>
+  </div>
+  <div class="table-wrap">
+    <table class="tbl" id="geoTable">
+      <thead>
+        <tr>
+          <th>Country</th>
+          <th class="num">Accounts</th>
+          <th class="num">Dormant</th>
+          <th class="num">Dormant %</th>
+          <th class="num">Bank</th>
+          <th class="num">Mobile</th>
+          <th class="num">Txns</th>
+          <th class="num">Laundering</th>
+          <th class="num">Fraud rate</th>
+          <th class="num">Ring hubs</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in geo.rows %}
+        <tr data-country="{{ r.country|lower }}" {% if r.ring_hubs %}class="row-bad"{% endif %}>
+          <td class="strong">{{ r.country }}</td>
+          <td class="num">{{ r.accounts }}</td>
+          <td class="num">{{ r.dormant }}</td>
+          <td class="num">{{ r.dormant_pct }}%</td>
+          <td class="num">{{ "{:,}".format(r.bank) }}</td>
+          <td class="num">{{ "{:,}".format(r.mobile) }}</td>
+          <td class="num">{{ "{:,}".format(r.txns) }}</td>
+          <td class="num">{{ "{:,}".format(r.fraud_txns) }}</td>
+          <td class="num">{{ r.fraud_rate }}%</td>
+          <td class="num">{% if r.ring_hubs %}<span class="pill pill-red">{{ r.ring_hubs }}</span>{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="kpi-foot" style="margin-top:11px">
+    Rows shaded red host a ring hub. Because country assignment is independent of fraud, that
+    placement is chance — it demonstrates the pipeline carrying a geographic dimension, not a
+    finding about those countries.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const GEO = {{ geo|tojson }};
+const METRIC_LABEL = {
+  txns:       ['Transaction volume by country', 'all transactions touching accounts booked there'],
+  fraud_txns: ['Labelled fraud by country', 'fraud transactions touching accounts booked there'],
+  ring_hubs:  ['Ring hubs by country', 'dormant accounts used as a ring hub'],
+  dormant:    ['Dormant accounts by country', 'accounts idle 90+ days'],
+};
+
+let metric = 'txns';
+let paths = null;
+
+const byCountry = {};
+GEO.rows.forEach((r) => { byCountry[r.country] = r; });
+
+function shade(value, max) {
+  if (!value) return '#E8E5F3';
+  const t = Math.pow(value / max, 0.55);          // gamma lift so small values stay visible
+  const from = [233, 230, 247], to = [85, 48, 230];
+  const mix = from.map((c, i) => Math.round(c + (to[i] - c) * t));
+  return `rgb(${mix.join(',')})`;
+}
+
+function paint() {
+  if (!paths) return;
+  const max = Math.max(...GEO.rows.map((r) => r[metric]), 1);
+  $$('#mapWrap path').forEach((p) => {
+    const row = byCountry[p.dataset.name];
+    const v = row ? row[metric] : 0;
+    // Inline style, not the fill attribute: the `.map-country { fill }` rule in
+    // CSS beats a presentation attribute, so setAttribute would be ignored.
+    p.style.fill = shade(v, max);
+    p.classList.toggle('has-data', !!row);
+  });
+  const [title, sub] = METRIC_LABEL[metric];
+  $('#mapTitle').textContent = title;
+  $('#mapSub').textContent = sub;
+  $('#scaleMax').textContent = num(max);
+  $('#scaleNote').textContent = `${GEO.totals.countries} countries · synthetic attribution`;
+}
+
+async function buildMap() {
+  const wrap = $('#mapWrap');
+  let data;
+  try {
+    data = await api("{{ url_for('static', filename='data/world_paths.json') }}");
+  } catch (err) {
+    wrap.insertAdjacentHTML('beforeend',
+      `<div class="chart-fallback" style="position:static">Map outline failed to load: ${esc(err.message)}</div>`);
+    return;
+  }
+  paths = data.countries;
+
+  const svg = [`<svg viewBox="${data.viewBox}" preserveAspectRatio="xMidYMid meet" role="img"
+      aria-label="World map shaded by ${metric}">`];
+  for (const [name, d] of Object.entries(paths)) {
+    svg.push(`<path class="map-country" data-name="${esc(name)}" d="${d}"></path>`);
+  }
+  svg.push('</svg>');
+  wrap.insertAdjacentHTML('afterbegin', svg.join(''));
+
+  const tip = $('#mapTip');
+  wrap.addEventListener('mousemove', (e) => {
+    const p = e.target.closest('path');
+    const row = p && byCountry[p.dataset.name];
+    if (!row) { tip.classList.remove('is-on'); return; }
+    tip.innerHTML = `
+      <b>${esc(row.country)}</b>
+      <div class="mt-row"><span>Accounts</span><span>${num(row.accounts)}</span></div>
+      <div class="mt-row"><span>Dormant</span><span>${num(row.dormant)} (${row.dormant_pct}%)</span></div>
+      <div class="mt-row"><span>Transactions</span><span>${num(row.txns)}</span></div>
+      <div class="mt-row"><span>Labelled fraud</span><span>${num(row.fraud_txns)}</span></div>
+      <div class="mt-row"><span>Ring hubs</span><span>${num(row.ring_hubs)}</span></div>`;
+    tip.classList.add('is-on');
+    const r = wrap.getBoundingClientRect();
+    let x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
+    if (x + 250 > r.width) x = e.clientX - r.left - 250;
+    if (y + 150 > r.height) y = Math.max(8, e.clientY - r.top - 150);
+    tip.style.left = `${x}px`;
+    tip.style.top = `${y}px`;
+  });
+  wrap.addEventListener('mouseleave', () => tip.classList.remove('is-on'));
+
+  paint();
+}
+
+$$('#metricSeg button').forEach((b) => {
+  b.addEventListener('click', () => {
+    $$('#metricSeg button').forEach((o) => o.classList.toggle('is-on', o === b));
+    metric = b.dataset.metric;
+    paint();
+  });
+});
+
+$('#geoSearch').addEventListener('input', (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  $$('#geoTable tbody tr').forEach((tr) => {
+    tr.style.display = !q || tr.dataset.country.includes(q) ? '' : 'none';
+  });
+});
+
+buildMap();
+</script>
+{% endblock %}

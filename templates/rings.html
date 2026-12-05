@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Mule Rings{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Mule Rings</h1>
+    <p class="page-sub">
+      The {{ rings|length }} labelled rings in the replay window. Click any ring for its fund-flow
+      graph and the three-condition walkthrough.
+    </p>
+  </div>
+  <div class="page-actions">
+    <span class="pill pill-grey pill-plain mono">{{ live.fraud_count }} laundering transactions</span>
+    <a class="btn btn-primary" href="{{ url_for('page_console') }}">Inject a new ring</a>
+  </div>
+</div>
+
+<div class="grid g-4" style="margin-bottom:14px">
+  <div class="card card-flat">
+    <div class="card-sub">Rings</div>
+    <div class="kpi-value" style="font-size:22px">{{ rings|length }}</div>
+  </div>
+  <div class="card card-flat">
+    <div class="card-sub">Hub idle days</div>
+    <div class="kpi-value" style="font-size:22px">{{ rings|map(attribute='hub_dormancy_days')|min }}–{{ rings|map(attribute='hub_dormancy_days')|max }}</div>
+  </div>
+  <div class="card card-flat">
+    <div class="card-sub">Inflow multiple</div>
+    <div class="kpi-value" style="font-size:22px">{{ rings|map(attribute='inflow_ratio')|min }}–{{ rings|map(attribute='inflow_ratio')|max }}×</div>
+  </div>
+  <div class="card card-flat">
+    <div class="card-sub">Fan-out window</div>
+    <div class="kpi-value" style="font-size:22px">{{ rings|map(attribute='span_seconds')|min }}–{{ rings|map(attribute='span_seconds')|max }}s</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">All rings</span></div>
+  <div class="table-wrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>Ring</th><th>Hub</th><th>Origin</th><th>Country</th>
+          <th class="num">Idle</th><th class="num">Median bal.</th><th class="num">Inflow</th>
+          <th class="num">Ratio</th><th class="num">Legs</th><th class="num">Targets</th>
+          <th class="num">Span</th><th class="num">Value</th><th>Started</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rings %}
+        <tr class="clickable" onclick="location.href=`{{ url_for('page_ring_detail', ring_id=r.ring_id) }}`">
+          <td class="strong">{{ r.ring_id }}</td>
+          <td><span class="acc-link">{{ r.hub }}</span></td>
+          <td class="mono">{{ r.origin }}</td>
+          <td>{{ r.country }}</td>
+          <td class="num">{{ r.hub_dormancy_days }}d</td>
+          <td class="num">₹{{ "{:,.0f}".format(r.hub_median_balance) }}</td>
+          <td class="num">₹{{ "{:,.0f}".format(r.inflow) }}</td>
+          <td class="num">{{ r.inflow_ratio }}×</td>
+          <td class="num">{{ r.legs }}</td>
+          <td class="num">{{ r.distinct_targets }}</td>
+          <td class="num">{{ r.span_seconds }}s</td>
+          <td class="num">₹{{ "{:,.0f}".format(r.total_value) }}</td>
+          <td class="mono">{{ r.started }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

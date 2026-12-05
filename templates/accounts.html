@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Accounts{% endblock %}
+
+{% macro sort_link(col, label, numeric=false) %}
+  {% set dir = 'desc' if (result.sort_by == col and result.sort_dir == 'asc') else 'asc' %}
+  <th class="sortable {% if numeric %}num{% endif %}">
+    <a href="{{ url_for('page_accounts', q=q, status=status, country=country, namespace=namespace,
+                        page_size=result.page_size, sort_by=col, sort_dir=dir) }}">
+      {{ label }}{% if result.sort_by == col %} {{ '↑' if result.sort_dir == 'asc' else '↓' }}{% endif %}
+    </a>
+  </th>
+{% endmacro %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Accounts</h1>
+    <p class="page-sub">
+      {{ "{:,}".format(result.total) }} accounts match. Click any row for its baseline, live
+      activity and enforcement status.
+    </p>
+  </div>
+</div>
+
+<form method="get" class="page-actions" style="margin-bottom:16px;justify-content:flex-start">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search account id, type or country"
+         style="width:280px">
+  <select name="namespace" class="filter-select" style="width:auto">
+    <option value="all" {% if namespace=='all' %}selected{% endif %}>All namespaces</option>
+    <option value="BANK" {% if namespace=='BANK' %}selected{% endif %}>Bank</option>
+    <option value="MOBILE_MONEY" {% if namespace=='MOBILE_MONEY' %}selected{% endif %}>Mobile money</option>
+  </select>
+  <select name="status" class="filter-select" style="width:auto">
+    <option value="all"     {% if status=='all' %}selected{% endif %}>All accounts</option>
+    <option value="dormant" {% if status=='dormant' %}selected{% endif %}>Dormant only</option>
+    <option value="active"  {% if status=='active' %}selected{% endif %}>Active only</option>
+    <option value="fraud"   {% if status=='fraud' %}selected{% endif %}>Has labelled fraud</option>
+    <option value="frozen"  {% if status=='frozen' %}selected{% endif %}>Frozen by engine</option>
+    <option value="watch"   {% if status=='watch' %}selected{% endif %}>Under watch</option>
+  </select>
+  <select name="country" class="filter-select" style="width:auto">
+    <option value="">All countries</option>
+    {% for c in countries %}
+    <option value="{{ c }}" {% if country==c %}selected{% endif %}>{{ c }}</option>
+    {% endfor %}
+  </select>
+  <select name="page_size" class="filter-select" style="width:auto">
+    {% for n in [25, 50, 100] %}
+    <option value="{{ n }}" {% if result.page_size==n %}selected{% endif %}>{{ n }} rows</option>
+    {% endfor %}
+  </select>
+  <button class="btn btn-primary" type="submit">Apply</button>
+  <a class="btn btn-ghost" href="{{ url_for('page_accounts') }}">Clear</a>
+</form>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          {{ sort_link('account_key', 'Account') }}
+          {{ sort_link('entity_type', 'Entity') }}
+          {{ sort_link('country', 'Country') }}
+          {{ sort_link('dormancy_days', 'Idle days', true) }}
+          {{ sort_link('median_balance', 'Median balance', true) }}
+          {{ sort_link('txn_count', 'Txns', true) }}
+          {{ sort_link('fraud_count', 'Fraud', true) }}
+          <th>Dormant</th>
+          <th>Engine status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in result.rows %}
+        <tr class="clickable {% if a.live_status == 'FROZEN' %}row-bad{% endif %}"
+            onclick="location.href='{{ url_for('page_account_detail', account_id=a.account_key) }}'">
+          <td><span class="acc-link">{{ a.account_key }}</span></td>
+          <td>{{ a.entity_type }}</td>
+          <td>{{ a.country }}</td>
+          <td class="num">{{ a.dormancy_days }}</td>
+          <td class="num">₹{{ "{:,.0f}".format(a.median_balance) }}</td>
+          <td class="num">{{ "{:,}".format(a.txn_count) }}</td>
+          <td class="num">{% if a.fraud_count %}<span class="pill pill-red">{{ a.fraud_count }}</span>{% else %}—{% endif %}</td>
+          <td>{% if a.is_dormant %}<span class="pill pill-amber">dormant</span>{% else %}<span class="pill pill-grey">active</span>{% endif %}</td>
+          <td>
+            {% if a.live_status == 'FROZEN' %}<span class="pill pill-red">frozen</span>
+            {% elif a.live_status == 'WATCH' %}<span class="pill pill-amber">watch</span>
+            {% else %}<span class="pill pill-green">clear</span>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="empty">No accounts match these filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="pager">
+    {% set base = {'q': q, 'status': status, 'country': country, 'namespace': namespace, 'page_size': result.page_size,
+                   'sort_by': result.sort_by, 'sort_dir': result.sort_dir} %}
+    <a class="btn btn-sm {% if result.page <= 1 %}btn-ghost{% endif %}"
+       href="{{ url_for('page_accounts', page=result.page-1, **base) }}"
+       {% if result.page <= 1 %}onclick="return false" style="opacity:.4;pointer-events:none"{% endif %}>← Previous</a>
+    <span class="pager-info">Page {{ result.page }} of {{ result.pages }} · {{ "{:,}".format(result.total) }} accounts</span>
+    <a class="btn btn-sm {% if result.page >= result.pages %}btn-ghost{% endif %}"
+       href="{{ url_for('page_accounts', page=result.page+1, **base) }}"
+       {% if result.page >= result.pages %}onclick="return false" style="opacity:.4;pointer-events:none"{% endif %}>Next →</a>
+  </div>
+</div>
+{% endblock %}

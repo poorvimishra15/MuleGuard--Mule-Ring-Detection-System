@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+warehouse/
+data/raw/*.csv
+data/raw/*.gz
+derby.log
+metastore_db/

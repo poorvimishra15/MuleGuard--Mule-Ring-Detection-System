@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% block title %}Lambda Pipeline{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Lambda Pipeline</h1>
+    <p class="page-sub">
+      The three layers from the synopsis, what each one actually ran, and how to run them yourself.
+    </p>
+  </div>
+  <div class="page-actions">
+    <span class="pill {% if m.warehouse_present %}pill-green{% else %}pill-amber{% endif %}">
+      Warehouse {{ 'built' if m.warehouse_present else 'not built locally' }}
+    </span>
+  </div>
+</div>
+
+<!-- architecture strip -->
+<div class="grid g-3" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-icon ci-amber">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+      </span>
+      <span><span class="card-title">Batch layer</span><br><span class="card-sub">Hadoop-style store + Hive SQL</span></span>
+    </div>
+    <dl class="kv" style="grid-template-columns:120px 1fr">
+      <dt>Engine</dt><dd>Apache Spark {{ m.spark_version }}</dd>
+      <dt>Store</dt><dd>Parquet, partitioned</dd>
+      <dt>Rows in</dt><dd>{{ "{:,}".format(m.total_rows) }}</dd>
+      <dt>Accounts out</dt><dd>{{ "{:,}".format(m.total_accounts) }}</dd>
+      <dt>Hive tables</dt><dd>{{ m.hive_tables|length }}</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-icon ci-green">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      </span>
+      <span><span class="card-title">Speed layer</span><br><span class="card-sub">Apache Kafka</span></span>
+    </div>
+    <dl class="kv" style="grid-template-columns:120px 1fr">
+      <dt>Broker</dt><dd>Kafka 3.8 (KRaft)</dd>
+      <dt>Input topic</dt><dd>aml-transactions</dd>
+      <dt>Output topic</dt><dd>aml-containment-actions</dd>
+      <dt>Producer</dt><dd>kafka_producer.py</dd>
+      <dt>Replay size</dt><dd>{{ "{:,}".format(feed_count) }} events</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>
+      </span>
+      <span><span class="card-title">Processing engine</span><br><span class="card-sub">Spark Structured Streaming</span></span>
+    </div>
+    <dl class="kv" style="grid-template-columns:120px 1fr">
+      <dt>Join</dt><dd>stream ⋈ batch (broadcast)</dd>
+      <dt>Window</dt><dd>600s sliding</dd>
+      <dt>Trigger</dt><dd>2s micro-batch</dd>
+      <dt>Sink</dt><dd>freeze tokens → Kafka</dd>
+      <dt>Script</dt><dd>spark_stream.py</dd>
+    </dl>
+  </div>
+</div>
+
+<!-- flow diagram -->
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head"><span class="card-title">How the layers connect</span></div>
+  <div class="flow-box">
+    <svg viewBox="0 0 960 300" role="img" aria-label="Lambda architecture: batch layer feeds baseline to the Spark streaming engine, which consumes Kafka and emits freeze tokens">
+      <defs>
+        <marker id="pArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#9A97AE"/>
+        </marker>
+        <marker id="pArrowV" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#6D4AFF"/>
+        </marker>
+      </defs>
+
+      <!-- batch path -->
+      <rect x="16" y="22" width="150" height="56" rx="9" fill="#FEF6E0" stroke="#F0D9A0"/>
+      <text x="91" y="45" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#8A6414">unified CSV</text>
+      <text x="91" y="62" text-anchor="middle" class="flow-label">1.88M rows · 481 MB</text>
+
+      <rect x="206" y="22" width="150" height="56" rx="9" fill="#F0ECFF" stroke="#D8CEFF"/>
+      <text x="281" y="45" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#4A33A8">Spark batch</text>
+      <text x="281" y="62" text-anchor="middle" class="flow-label">clean · conform · profile</text>
+
+      <rect x="396" y="22" width="150" height="56" rx="9" fill="#F0ECFF" stroke="#D8CEFF"/>
+      <text x="471" y="45" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#4A33A8">Parquet warehouse</text>
+      <text x="471" y="62" text-anchor="middle" class="flow-label">+ Hive external tables</text>
+
+      <rect x="586" y="22" width="150" height="56" rx="9" fill="#E6F6EF" stroke="#BEE6D4"/>
+      <text x="661" y="45" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#176B49">account_baseline</text>
+      <text x="661" y="62" text-anchor="middle" class="flow-label">{{ "{:,}".format(m.total_accounts) }} profiles</text>
+
+      <path d="M166 50 H200" stroke="#9A97AE" stroke-width="1.6" marker-end="url(#pArrow)"/>
+      <path d="M356 50 H390" stroke="#9A97AE" stroke-width="1.6" marker-end="url(#pArrow)"/>
+      <path d="M546 50 H580" stroke="#9A97AE" stroke-width="1.6" marker-end="url(#pArrow)"/>
+
+      <!-- speed path -->
+      <rect x="16" y="196" width="150" height="56" rx="9" fill="#FEF6E0" stroke="#F0D9A0"/>
+      <text x="91" y="219" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#8A6414">live stream</text>
+      <text x="91" y="236" text-anchor="middle" class="flow-label">{{ "{:,}".format(feed_count) }} events + attacks</text>
+
+      <rect x="206" y="196" width="150" height="56" rx="9" fill="#E7F1FB" stroke="#C3DAF2"/>
+      <text x="281" y="219" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#27558C">Kafka producer</text>
+      <text x="281" y="236" text-anchor="middle" class="flow-label">aml-transactions</text>
+
+      <rect x="396" y="196" width="150" height="56" rx="9" fill="#F0ECFF" stroke="#D8CEFF"/>
+      <text x="471" y="219" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#4A33A8">Structured Streaming</text>
+      <text x="471" y="236" text-anchor="middle" class="flow-label">stream ⋈ batch · 600s window</text>
+
+      <rect x="586" y="196" width="150" height="56" rx="9" fill="#FDECEC" stroke="#F3C9CA"/>
+      <text x="661" y="219" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#9C2A2E">freeze tokens</text>
+      <text x="661" y="236" text-anchor="middle" class="flow-label">aml-containment-actions</text>
+
+      <rect x="776" y="109" width="168" height="56" rx="9" fill="#FFFFFF" stroke="#DEDAEE"/>
+      <text x="860" y="132" text-anchor="middle" class="flow-label" style="font-size:11px;font-weight:700;fill:#1C1B2E">serving layer</text>
+      <text x="860" y="149" text-anchor="middle" class="flow-label">this web console</text>
+
+      <path d="M166 224 H200" stroke="#9A97AE" stroke-width="1.6" marker-end="url(#pArrow)"/>
+      <path d="M356 224 H390" stroke="#9A97AE" stroke-width="1.6" marker-end="url(#pArrow)"/>
+      <path d="M546 224 H580" stroke="#9A97AE" stroke-width="1.6" marker-end="url(#pArrow)"/>
+
+      <!-- the stream-batch join -->
+      <path d="M661 78 V140 Q661 196 540 210" stroke="#6D4AFF" stroke-width="2" fill="none"
+            stroke-dasharray="5 4" marker-end="url(#pArrowV)"/>
+      <text x="676" y="128" class="flow-label" style="fill:#6D4AFF;font-weight:700">broadcast join</text>
+
+      <path d="M736 50 H770 Q860 50 860 103" stroke="#9A97AE" stroke-width="1.6" fill="none" marker-end="url(#pArrow)"/>
+      <path d="M736 224 H770 Q860 224 860 171" stroke="#9A97AE" stroke-width="1.6" fill="none" marker-end="url(#pArrow)"/>
+    </svg>
+  </div>
+  <p class="kpi-foot" style="margin-top:11px">
+    The dashed line is the stream-batch join the synopsis specifies. The baseline is broadcast to
+    the executors once, so no history is re-read per event — that is what keeps detection inside
+    the fan-out window instead of behind it.
+  </p>
+</div>
+
+<!-- the actual run -->
+<div class="grid g-2" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Last batch run</span>
+      <span class="card-sub">from data/derived/run_manifest.json</span>
+    </div>
+    <dl class="kv">
+      <dt>Ran at</dt><dd>{{ m.generated_at }}</dd>
+      <dt>Spark version</dt><dd>{{ m.spark_version }}</dd>
+      <dt>Master</dt><dd>{{ m.master }}</dd>
+      <dt>Input</dt><dd>{{ m.input_file }} ({{ m.input_size_mb }} MB)</dd>
+      <dt>Rows processed</dt><dd>{{ "{:,}".format(m.total_rows) }}</dd>
+      <dt>Accounts profiled</dt><dd>{{ "{:,}".format(m.total_accounts) }}</dd>
+      <dt>Baseline as-of</dt><dd>{{ m.as_of }}</dd>
+      <dt>Baseline excludes</dt><dd class="good">{{ m.baseline_excludes|join(', ') if m.baseline_excludes else 'nothing' }}</dd>
+      <dt>Storage</dt>
+      {% if m.storage == 'hdfs' %}
+        <dd class="good">HDFS &mdash; <code>{{ m.warehouse_uri }}</code></dd>
+      {% else %}
+        <dd>local filesystem &mdash; <code>{{ m.warehouse_uri or 'warehouse/' }}</code></dd>
+      {% endif %}
+      <dt>Metastore</dt>
+      {% if m.metastore == 'hive_metastore_service' %}
+        <dd class="good">Hive Metastore service &mdash; <code>{{ m.metastore_uri }}</code></dd>
+      {% else %}
+        <dd>embedded Derby (single process)</dd>
+      {% endif %}
+      <dt>Warehouse size</dt><dd>{{ m.warehouse_mb }} MB written</dd>
+      <dt>On this machine</dt>
+      {% if m.warehouse_present %}
+        <dd class="good">{{ m.warehouse_actual_mb }} MB across {{ "{:,}".format(m.warehouse_files) }} files</dd>
+      {% else %}
+        <dd class="bad">not present — run the batch job to rebuild</dd>
+      {% endif %}
+      <dt>Total time</dt><dd>{{ m.total_seconds }}s</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Stage timings</span>
+      <span class="card-sub">{{ m.total_seconds }}s end to end</span>
+    </div>
+    <div class="chart-box chart-sm"><canvas id="cTimings"></canvas></div>
+    <p class="kpi-foot" style="margin-top:10px">
+      Measured on <code>{{ m.master }}</code>. Giving Spark more cores shortens the ingest and
+      aggregate stages roughly linearly; the write stage is bound by disk.
+    </p>
+  </div>
+</div>
+
+<div class="notice notice-violet">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+  <span>
+    <b>Why this web app does not embed Spark or Kafka.</b> A serving layer that re-ran the cluster
+    on every page load would defeat the architecture. Spark writes Parquet and JSON; Flask reads
+    them. The console runs the same three detection rules in-process so the demo works on a
+    machine with no Java and no broker — and
+    <code>pipeline/spark_stream.py</code> applies identical thresholds over real Kafka, so both
+    paths reach the same verdicts.
+  </span>
+</div>
+
+<!-- how to run -->
+<div class="card">
+  <div class="card-head"><span class="card-title">Running the pipeline yourself</span></div>
+
+  <p class="card-sub" style="margin-bottom:9px;font-weight:700;color:var(--ink)">1 · Batch layer — Spark + Hive</p>
+  <div style="background:var(--card-2);border:1px solid var(--line);border-radius:var(--r);padding:13px;
+              font-family:var(--mono);font-size:12px;line-height:1.95;color:var(--ink-2);margin-bottom:16px">
+    <div>pip install pyspark            <span style="color:var(--ink-3)"># needs Java 8/11/17</span></div>
+    <div>python pipeline/spark_batch.py --input data/raw/unified_banking_transactions.csv.gz</div>
+    <div style="color:var(--ink-3)">→ warehouse/transactions (Parquet, partitioned by source + date)</div>
+    <div style="color:var(--ink-3)">→ warehouse/account_baseline · Hive db `muleguard`</div>
+    <div style="color:var(--ink-3)">→ data/derived/*.json consumed by this site</div>
+  </div>
+
+  <p class="card-sub" style="margin-bottom:9px;font-weight:700;color:var(--ink)">2 · Speed layer — Kafka broker</p>
+  <div style="background:var(--card-2);border:1px solid var(--line);border-radius:var(--r);padding:13px;
+              font-family:var(--mono);font-size:12px;line-height:1.95;color:var(--ink-2);margin-bottom:16px">
+    <div>cd pipeline &amp;&amp; docker compose up -d</div>
+    <div style="color:var(--ink-3)">→ creates topics aml-transactions, aml-containment-actions</div>
+  </div>
+
+  <p class="card-sub" style="margin-bottom:9px;font-weight:700;color:var(--ink)">3 · Processing engine — stream the attack</p>
+  <div style="background:var(--card-2);border:1px solid var(--line);border-radius:var(--r);padding:13px;
+              font-family:var(--mono);font-size:12px;line-height:1.95;color:var(--ink-2);margin-bottom:16px">
+    <div><span style="color:var(--ink-3)"># terminal A</span></div>
+    <div>python pipeline/spark_stream.py --console</div>
+    <div><span style="color:var(--ink-3)"># terminal B</span></div>
+    <div>python pipeline/kafka_producer.py --speed 10 --inject-at 20</div>
+    <div style="color:var(--ink-3)">→ terminal A prints WATCH, then FREEZE, then REJECT lines</div>
+    <div style="color:var(--ink-3)">→ freeze tokens land on aml-containment-actions</div>
+  </div>
+
+  <p class="card-sub" style="margin-bottom:9px;font-weight:700;color:var(--ink)">Inspect the containment topic</p>
+  <div style="background:var(--card-2);border:1px solid var(--line);border-radius:var(--r);padding:13px;
+              font-family:var(--mono);font-size:12px;line-height:1.95;color:var(--ink-2)">
+    <div>docker exec muleguard-kafka /opt/kafka/bin/kafka-console-consumer.sh \</div>
+    <div>&nbsp;&nbsp;--bootstrap-server localhost:9092 --topic aml-containment-actions --from-beginning</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const TIMINGS = {{ m.timings_seconds|tojson }};
+const labels = Object.keys(TIMINGS).map((k) => k.replace(/_/g, ' '));
+draw('cTimings', {
+  type: 'bar',
+  data: {
+    labels,
+    datasets: [{
+      data: Object.values(TIMINGS),
+      backgroundColor: [C.violet, C.orange, C.amber, C.teal, C.blue],
+      borderRadius: 5, barPercentage: 0.66,
+    }],
+  },
+  options: {
+    indexAxis: 'y',
+    plugins: { tooltip: { ...TIP, callbacks: { label: (it) => `${it.parsed.x}s` } } },
+    scales: {
+      x: { grid: GRID, border: { display: false }, beginAtZero: true,
+           ticks: { ...TICK, callback: (v) => `${v}s` } },
+      y: { grid: NOGRID, ticks: { font: { size: 10.5 } } },
+    },
+  },
+});
+</script>
+{% endblock %}

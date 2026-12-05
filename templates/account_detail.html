@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}{{ acc.account_id }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="card-sub" style="margin-bottom:4px">
+      <a href="{{ url_for('page_accounts') }}" style="color:var(--violet);font-weight:600">← All accounts</a>
+    </p>
+    <h1 class="page-title mono">{{ acc.account_key }}</h1>
+    <p class="page-sub">
+      {{ acc.entity_type }} in the {{ acc.namespace }} namespace, booked to {{ acc.country }}.
+      {% if acc.is_dormant %}
+        Idle for {{ acc.dormancy_days }} days — inside the pool mule rings recruit from.
+      {% else %}
+        Last active {{ acc.last_activity }} — {{ acc.dormancy_days }} days before the baseline cut-off.
+      {% endif %}
+    </p>
+  </div>
+  <div class="page-actions">
+    {% if live.status == 'FROZEN' %}
+      <span class="pill pill-red">Frozen at {{ live.frozen_at }}</span>
+      <button class="btn btn-danger" id="bUnfreeze" data-acc="{{ acc.account_id }}">Release account</button>
+    {% elif live.status == 'WATCH' %}
+      <span class="pill pill-amber">Under watch</span>
+    {% else %}
+      <span class="pill pill-green">No enforcement action</span>
+    {% endif %}
+    {% if acc.in_ring %}
+      {% for r in acc.in_ring %}
+      <a class="btn btn-sm" href="{{ url_for('page_ring_detail', ring_id=r) }}">{{ r }}</a>
+      {% endfor %}
+    {% endif %}
+  </div>
+</div>
+
+{% if live.status == 'FROZEN' and live.blocked_attempts %}
+<div class="notice notice-red">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></svg>
+  <span>
+    Since the freeze, <b>{{ live.blocked_attempts }}</b> further transfers worth
+    <b>₹{{ "{:,.0f}".format(live.blocked_value) }}</b> have been rejected by the engine.
+  </span>
+</div>
+{% endif %}
+
+<div class="grid g-4" style="margin-bottom:14px">
+  <div class="card card-flat">
+    <div class="card-sub">Median balance</div>
+    <div class="kpi-value" style="font-size:22px">₹{{ "{:,.0f}".format(acc.median_balance) }}</div>
+    <div class="kpi-foot">basis: {{ acc.balance_basis.replace("_"," ") }}</div>
+  </div>
+  <div class="card card-flat">
+    <div class="card-sub">Idle days</div>
+    <div class="kpi-value" style="font-size:22px">{{ acc.dormancy_days }}</div>
+    <div class="kpi-foot">{{ 'past' if acc.is_dormant else 'under' }} the 90-day dormancy line</div>
+  </div>
+  <div class="card card-flat">
+    <div class="card-sub">Transactions in history</div>
+    <div class="kpi-value" style="font-size:22px">{{ "{:,}".format(acc.txn_count) }}</div>
+    <div class="kpi-foot">{{ "{:,}".format(acc.n_sent) }} sent · {{ "{:,}".format(acc.n_received) }} received{% if acc.fraud_count %} · <b style="color:var(--red)">{{ acc.fraud_count }} labelled fraud</b>{% endif %}</div>
+  </div>
+  <div class="card card-flat">
+    <div class="card-sub">In the live window</div>
+    <div class="kpi-value" style="font-size:22px">{{ acc.live_sent + acc.live_received }}</div>
+    <div class="kpi-foot">{{ acc.live_sent }} sent · {{ acc.live_received }} received</div>
+  </div>
+</div>
+
+<div class="detail-grid">
+  <div>
+    {% if live.evidence %}
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head"><span class="card-title">Freeze evidence</span></div>
+      <dl class="kv">
+        <dt>Triggering inflow</dt><dd class="bad">₹{{ "{:,.0f}".format(live.evidence.inflow) }} ({{ live.evidence.inflow_ratio }}× median)</dd>
+        <dt>Fan-out</dt><dd>{{ live.evidence.distinct_targets }} targets over {{ live.evidence.legs }} legs in {{ live.evidence.span_seconds }}s</dd>
+        <dt>Dispersed</dt><dd>{{ live.evidence.dispersed_pct }}% (₹{{ "{:,.0f}".format(live.evidence.dispersed_value) }})</dd>
+        <dt>Cycle</dt>
+        {% if live.evidence.cycle %}
+          <dd class="good">{{ live.evidence.cycle }}</dd>
+        {% else %}
+          <dd>not formed — the freeze blocked the leg that would have closed it</dd>
+        {% endif %}
+      </dl>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Activity in the replay window</span>
+        <span class="card-sub">{{ acc.feed_transactions|length }} transactions in the source feed</span>
+      </div>
+      {% if acc.feed_transactions %}
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Txn</th><th>Time</th><th>Dir</th><th>Counterparty</th><th class="num">Amount</th><th>Ch</th><th>Label</th></tr>
+          </thead>
+          <tbody>
+            {% for t in acc.feed_transactions %}
+            <tr {% if t.is_laundering %}class="row-bad"{% endif %}>
+              <td class="mono">{{ t.txn_id }}</td>
+              <td class="mono">{{ t.time }}</td>
+              <td>{% if t.direction == 'out' %}<span class="pill pill-grey">out</span>{% else %}<span class="pill pill-violet">in</span>{% endif %}</td>
+              <td><a class="acc-link" href="{{ url_for('page_account_detail', account_id='BANK:' + (t.target_account if t.direction=='out' else t.source_account)) }}">
+                {{ t.target_account if t.direction == 'out' else t.source_account }}</a></td>
+              <td class="num">₹{{ "{:,.0f}".format(t.amount) }}</td>
+              <td>{{ t.channel }}</td>
+              <td>{% if t.ring_id %}<span class="pill pill-red">{{ t.ring_id }}</span>{% else %}—{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty">This account does not appear in the replay window.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head"><span class="card-title">Baseline</span></div>
+      <dl class="kv" style="grid-template-columns:120px 1fr">
+        <dt>Entity</dt><dd>{{ acc.entity_type }}</dd>
+        <dt>Namespace</dt><dd>{{ acc.namespace }}</dd>
+        <dt>Last seen</dt><dd>{{ acc.last_activity }}</dd>
+        <dt>Balance basis</dt><dd>{{ acc.balance_basis }}</dd>
+        <dt>Country</dt><dd>{{ acc.country }}</dd>
+        <dt>Dormant</dt><dd class="{{ 'bad' if acc.is_dormant else 'good' }}">{{ 'yes' if acc.is_dormant else 'no' }}</dd>
+        <dt>Sent (live)</dt><dd>₹{{ "{:,.0f}".format(acc.live_sent_value) }}</dd>
+        <dt>Received (live)</dt><dd>₹{{ "{:,.0f}".format(acc.live_received_value) }}</dd>
+      </dl>
+      <p class="kpi-foot" style="margin-top:11px">
+        Country is a synthetic attribution — see <a href="{{ url_for('page_geography') }}" style="color:var(--violet)">Geography</a>.
+      </p>
+    </div>
+
+    {% if acc.top_counterparties %}
+    <div class="card">
+      <div class="card-head"><span class="card-title">Top counterparties</span></div>
+      <table class="tbl">
+        <tbody>
+          {% for c in acc.top_counterparties %}
+          <tr class="clickable" onclick="location.href='{{ url_for('page_account_detail', account_id='BANK:' + c.account) }}'">
+            <td><span class="acc-link">{{ c.account }}</span></td>
+            <td class="num">{{ c.count }} txn{{ '' if c.count == 1 else 's' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ub = $('#bUnfreeze');
+if (ub) {
+  ub.addEventListener('click', async () => {
+    try {
+      await post('/api/unfreeze', { account: ub.dataset.acc });
+      toast(`${ub.dataset.acc} released — it can transact again`, 'warn');
+      setTimeout(() => location.reload(), 900);
+    } catch (err) { toast(err.message, 'err'); }
+  });
+}
+</script>
+{% endblock %}

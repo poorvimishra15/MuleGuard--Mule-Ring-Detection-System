@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% block title %}{{ ring.ring_id }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="card-sub" style="margin-bottom:4px">
+      <a href="{{ url_for('page_rings') }}" style="color:var(--violet);font-weight:600">← All rings</a>
+    </p>
+    <h1 class="page-title">{{ ring.ring_id }}</h1>
+    <p class="page-sub">
+      Hub <a class="acc-link" href="{{ url_for('page_account_detail', account_id='BANK:' + ring.hub) }}">{{ ring.hub }}</a>
+      in {{ ring.country }} · funded by <span class="mono">{{ ring.origin }}</span> ·
+      {{ ring.legs }} transaction legs worth ₹{{ "{:,.0f}".format(ring.total_value) }}
+    </p>
+  </div>
+  <div class="page-actions">
+    {% if hub_status == 'FROZEN' %}
+      <span class="pill pill-red">Hub frozen by the engine</span>
+    {% elif hub_status == 'WATCH' %}
+      <span class="pill pill-amber">Hub under watch</span>
+    {% else %}
+      <span class="pill pill-grey">Not yet reached in the replay</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="detail-grid" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Fund-flow topology</span>
+      <span class="card-sub">violet = hub · orange = origin · grey = beneficiaries</span>
+    </div>
+    <div class="flow-box" id="flowBox"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="card-title">Hub baseline</span></div>
+    <dl class="kv">
+      <dt>Account</dt><dd>{{ ring.hub }}</dd>
+      <dt>Booking country</dt><dd>{{ ring.country }}</dd>
+      <dt>Idle days</dt><dd>{{ ring.hub_dormancy_days }}</dd>
+      <dt>Median balance</dt><dd>₹{{ "{:,.0f}".format(ring.hub_median_balance) }}</dd>
+      <dt>Inflow received</dt><dd class="bad">₹{{ "{:,.0f}".format(ring.inflow) }}</dd>
+      <dt>Inflow multiple</dt><dd class="bad">{{ ring.inflow_ratio }}×</dd>
+      <dt>Fan-out targets</dt><dd>{{ ring.distinct_targets }}</dd>
+      <dt>Dispersal window</dt><dd>{{ ring.span_seconds }}s</dd>
+      <dt>Started</dt><dd>{{ ring.started }}</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="grid g-2" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head"><span class="card-title">The three conditions</span></div>
+    <div class="cond-list">
+      <div class="cond-item is-on">
+        <span class="cond-mark">1</span>
+        <div>
+          <div class="cond-name">Dormancy breach</div>
+          <div class="cond-text">
+            Idle {{ ring.hub_dormancy_days }} days, then received ₹{{ "{:,.0f}".format(ring.inflow) }} —
+            {{ ring.inflow_ratio }}× its median balance of ₹{{ "{:,.0f}".format(ring.hub_median_balance) }}.
+            Threshold is {{ config.dormancy_multiple }}×.
+          </div>
+        </div>
+      </div>
+      <div class="cond-item is-on">
+        <span class="cond-mark">2</span>
+        <div>
+          <div class="cond-name">Rapid fan-out</div>
+          <div class="cond-text">
+            {{ ring.fanout_legs }} outbound legs to {{ ring.distinct_targets }} distinct accounts in
+            {{ ring.span_seconds }} seconds. Threshold is {{ config.min_targets }} targets and
+            {{ (config.min_dispersed * 100)|round(0)|int }}% dispersed inside
+            {{ config.window_seconds }}s.
+          </div>
+        </div>
+      </div>
+      <div class="cond-item {% if hub_evidence and hub_evidence.cycle %}is-on{% endif %}">
+        <span class="cond-mark">3</span>
+        <div>
+          <div class="cond-name">Cyclic settlement</div>
+          <div class="cond-text">
+            {% if hub_evidence and hub_evidence.cycle %}
+              Confirmed: <span class="mono">{{ hub_evidence.cycle }}</span>
+              {% if hub_evidence.cycle_confirmed_at %}(at {{ hub_evidence.cycle_confirmed_at }}){% endif %}
+            {% elif hub_status == 'FROZEN' %}
+              Never formed. Freezing the hub blocked the leg that would have fed the account closing
+              the loop — preventing the fraud removed the evidence that would have proved it.
+            {% else %}
+              Not evaluated yet. Run the replay past this ring on the live console.
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="card-title">Amount per leg</span></div>
+    <div class="chart-box"><canvas id="cLegs"></canvas></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><span class="card-title">Transaction legs</span></div>
+  <div class="table-wrap">
+    <table class="tbl">
+      <thead>
+        <tr><th>Txn ID</th><th>Time</th><th>From</th><th>To</th><th class="num">Amount</th><th>Channel</th><th>Leg</th></tr>
+      </thead>
+      <tbody>
+        {% for t in ring.transactions %}
+        <tr>
+          <td class="mono">{{ t.txn_id }}</td>
+          <td class="mono">{{ t.timestamp }}</td>
+          <td><a class="acc-link" href="{{ url_for('page_account_detail', account_id='BANK:' + t.source_account) }}">{{ t.source_account }}</a></td>
+          <td><a class="acc-link" href="{{ url_for('page_account_detail', account_id='BANK:' + t.target_account) }}">{{ t.target_account }}</a></td>
+          <td class="num">₹{{ "{:,.0f}".format(t.amount) }}</td>
+          <td>{{ t.channel }}</td>
+          <td>
+            {% if t.leg == 'inflow' %}<span class="pill pill-violet">inflow</span>
+            {% elif t.leg == 'fan-out' %}<span class="pill pill-amber">fan-out</span>
+            {% else %}<span class="pill pill-red">cycle close</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const RING = {{ ring|tojson }};
+
+/* ── fund-flow graph, drawn as plain SVG ── */
+(function flow() {
+  const W = 620, H = 420, cx = W / 2, cy = H / 2 + 8;
+  const hub = RING.hub, origin = RING.origin;
+
+  const nodes = new Set([hub, origin]);
+  RING.transactions.forEach((t) => { nodes.add(t.source_account); nodes.add(t.target_account); });
+  const spokes = [...nodes].filter((n) => n !== hub && n !== origin);
+
+  const pos = { [hub]: { x: cx, y: cy }, [origin]: { x: cx, y: 46 } };
+  const R = 150;
+  spokes.forEach((id, i) => {
+    const a = (Math.PI * 2 * i) / spokes.length + Math.PI / 2 + 0.25;
+    pos[id] = { x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) * 0.86 };
+  });
+
+  const radius = (id) => (id === hub ? 22 : id === origin ? 16 : 11.5);
+  const maxAmt = Math.max(...RING.transactions.map((t) => t.amount), 1);
+
+  const edges = RING.transactions.map((t, i) => {
+    const a = pos[t.source_account], z = pos[t.target_account];
+    if (!a || !z) return '';
+    const isCycle = t.leg === 'cycle close';
+    const w = 1 + (t.amount / maxAmt) * 2.6;
+    const bow = (isCycle ? 0.18 : 0.09) * (i % 2 ? -1 : 1);
+    const mx = (a.x + z.x) / 2 + (z.y - a.y) * bow;
+    const my = (a.y + z.y) / 2 - (z.x - a.x) * bow;
+    const dx = z.x - mx, dy = z.y - my;
+    const len = Math.hypot(dx, dy) || 1;
+    const gap = radius(t.target_account) + 4.5;
+    const ex = z.x - (dx / len) * gap, ey = z.y - (dy / len) * gap;
+    const col = isCycle ? '#E0484D' : t.leg === 'inflow' ? '#F07B3F' : '#B9B2D6';
+    return `<path d="M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}"
+      fill="none" stroke="${col}" stroke-width="${w.toFixed(2)}" stroke-opacity=".85"
+      marker-end="url(#ar-${isCycle ? 'red' : t.leg === 'inflow' ? 'orange' : 'grey'})"/>`;
+  }).join('');
+
+  const circles = [...nodes].map((id) => {
+    const p = pos[id];
+    if (!p) return '';
+    const isHub = id === hub, isOrigin = id === origin;
+    const fill = isHub ? '#6D4AFF' : isOrigin ? '#F07B3F' : '#A9A2C6';
+    return `<g>
+      ${isHub ? `<circle cx="${p.x}" cy="${p.y}" r="${radius(id) + 6}" fill="none" stroke="#6D4AFF" stroke-opacity=".22"/>` : ''}
+      <circle cx="${p.x}" cy="${p.y}" r="${radius(id)}" fill="${fill}" stroke="#fff" stroke-width="2"/>
+      <text x="${p.x}" y="${p.y + radius(id) + 13}" text-anchor="middle" class="flow-label">${esc(id)}</text>
+    </g>`;
+  }).join('');
+
+  $('#flowBox').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Fund flow for ${esc(RING.ring_id)}: ${esc(origin)} funds ${esc(hub)}, which fans out to ${spokes.length} accounts">
+    <defs>
+      ${['grey:#B9B2D6', 'orange:#F07B3F', 'red:#E0484D'].map((pair) => {
+        const [k, c] = pair.split(':');
+        return `<marker id="ar-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5"
+                 orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="${c}"/></marker>`;
+      }).join('')}
+    </defs>
+    ${edges}${circles}
+  </svg>`;
+})();
+
+/* ── per-leg amounts ── */
+draw('cLegs', {
+  type: 'bar',
+  data: {
+    labels: RING.transactions.map((t, i) => t.leg === 'inflow' ? 'in' : `L${i}`),
+    datasets: [{
+      data: RING.transactions.map((t) => t.amount),
+      backgroundColor: RING.transactions.map((t) =>
+        t.leg === 'inflow' ? C.orange : t.leg === 'cycle close' ? C.red : C.violet),
+      borderRadius: 5, barPercentage: 0.7,
+    }],
+  },
+  options: {
+    plugins: { tooltip: { ...TIP, callbacks: {
+      title: (it) => RING.transactions[it[0].dataIndex].leg,
+      label: (it) => {
+        const t = RING.transactions[it.dataIndex];
+        return [money(t.amount), `${t.source_account} → ${t.target_account}`, t.timestamp];
+      },
+    } } },
+    scales: {
+      x: { grid: NOGRID, ticks: TICK },
+      y: { grid: GRID, border: { display: false }, beginAtZero: true,
+           ticks: { ...TICK, maxTicksLimit: 6, callback: (v) => money(v) } },
+    },
+  },
+});
+</script>
+{% endblock %}

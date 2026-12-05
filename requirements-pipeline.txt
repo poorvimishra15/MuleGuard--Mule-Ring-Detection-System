@@ -1,0 +1,4 @@
+# Big-data layers. Needs a JDK (Java 8/11/17) on PATH for Spark.
+#   pip install -r requirements-pipeline.txt
+pyspark==3.5.3
+kafka-python>=2.0,<4.0

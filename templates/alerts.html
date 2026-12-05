@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Alerts{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Alerts</h1>
+    <p class="page-sub">
+      Everything the engine has raised in this session. Alerts accumulate as the replay runs —
+      reset the stream on the console to clear them.
+    </p>
+  </div>
+  <div class="page-actions">
+    <div class="seg" id="kindSeg">
+      <button data-kind="ALL" class="is-on">All</button>
+      <button data-kind="WATCH">Watch</button>
+      <button data-kind="FREEZE">Freeze</button>
+      <button data-kind="CYCLE">Cycle</button>
+    </div>
+    <a class="btn btn-primary" href="{{ url_for('page_console') }}">Open console</a>
+  </div>
+</div>
+
+<div class="grid g-4" style="margin-bottom:14px">
+  <div class="card card-flat"><div class="card-sub">Total alerts</div><div class="kpi-value" style="font-size:22px" id="kAll">0</div></div>
+  <div class="card card-flat"><div class="card-sub">Watch raised</div><div class="kpi-value" style="font-size:22px;color:#B0821A" id="kWatch">0</div></div>
+  <div class="card card-flat"><div class="card-sub">Accounts frozen</div><div class="kpi-value" style="font-size:22px;color:var(--red)" id="kFreeze">0</div></div>
+  <div class="card card-flat"><div class="card-sub">Cycles confirmed</div><div class="kpi-value" style="font-size:22px;color:var(--blue)" id="kCycle">0</div></div>
+</div>
+
+<div id="emptyState" class="card" hidden>
+  <div class="empty">
+    No alerts yet. Open the <a href="{{ url_for('page_console') }}" style="color:var(--violet);font-weight:600">live console</a>
+    and press Play, or inject a ring.
+  </div>
+</div>
+
+<div class="grid g-1-2" id="mainGrid" hidden>
+  <div class="card" style="padding:0;overflow:hidden">
+    <div class="card-head" style="padding:16px 18px 0;margin-bottom:12px">
+      <span class="card-title">Frozen accounts</span>
+      <span class="card-head-right pill pill-red pill-plain" id="frozenCount">0</span>
+    </div>
+    <div id="frozenList"><div class="empty">None yet.</div></div>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden">
+    <div class="card-head" style="padding:16px 18px 0;margin-bottom:12px">
+      <span class="card-title">Alert stream</span>
+      <span class="card-sub" id="alertCount"></span>
+    </div>
+    <div id="alertList" style="max-height:620px;overflow-y:auto"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let kind = 'ALL';
+
+function render(d) {
+  const c = d.counts;
+  $('#kAll').textContent = num(c.ALL);
+  $('#kWatch').textContent = num(c.WATCH);
+  $('#kFreeze').textContent = num(c.FREEZE);
+  $('#kCycle').textContent = num(c.CYCLE);
+
+  const any = c.ALL > 0;
+  $('#emptyState').hidden = any;
+  $('#mainGrid').hidden = !any;
+  if (!any) return;
+
+  $('#alertCount').textContent = `${d.alerts.length} shown`;
+  $('#alertList').innerHTML = d.alerts.length ? d.alerts.map((a) => {
+    const cond = a.conditions || {};
+    const pill = { WATCH: 'pill-amber', FREEZE: 'pill-red', CYCLE: 'pill-violet', DETECT: 'pill-grey' }[a.kind] || 'pill-grey';
+    return `<div class="alert-card alert-${a.kind.toLowerCase()}" data-acc="${esc(a.account)}">
+      <div class="alert-top">
+        <span class="pill ${pill}">${esc(a.kind)}</span>
+        ${a.ring_id ? `<span class="pill pill-grey pill-plain">${esc(a.ring_id)}</span>` : ''}
+        <span class="alert-time">${esc(a.timestamp)}</span>
+      </div>
+      <div class="alert-head">${esc(a.headline)}</div>
+      <div class="alert-text">${esc(a.detail)}</div>
+      <div class="cond-chips">
+        <span class="cond-chip ${cond.dormancy_breach ? 'is-on' : ''}">DORMANCY</span>
+        <span class="cond-chip ${cond.rapid_fanout ? 'is-on' : ''}">FAN-OUT</span>
+        <span class="cond-chip ${cond.cyclic_path ? 'is-on' : ''}">CYCLE</span>
+      </div>
+    </div>`;
+  }).join('') : '<div class="empty">No alerts of this kind.</div>';
+
+  $('#frozenCount').textContent = d.frozen.length;
+  $('#frozenList').innerHTML = d.frozen.length ? d.frozen.map((f) => `
+    <div class="alert-card alert-freeze" data-acc="${esc(f.account)}">
+      <div class="alert-top">
+        <span class="acc-link">${esc(f.account)}</span>
+        <span class="alert-time">froze ${esc(f.frozen_at)}</span>
+      </div>
+      <div class="alert-text mono" style="font-size:11px">
+        idle ${num(f.dormancy_days)}d · inflow ${f.inflow_ratio}× · ${f.distinct_targets} targets
+        · ${f.dispersed_pct}% dispersed · cycle ${f.cycle ? 'yes' : 'not formed'}
+      </div>
+      <div style="margin-top:7px;font-size:11.5px;font-weight:700;color:${f.blocked_attempts ? 'var(--red)' : 'var(--ink-3)'}">
+        ${f.blocked_attempts
+          ? `▌ blocked ${f.blocked_attempts} transfer${f.blocked_attempts === 1 ? '' : 's'} · ${money(f.blocked_value)}`
+          : '▌ no further attempts yet'}
+      </div>
+    </div>`).join('') : '<div class="empty">None yet.</div>';
+}
+
+async function load() {
+  try { render(await api(`/api/alerts?kind=${kind}`)); }
+  catch (err) { toast(err.message, 'err'); }
+}
+
+$$('#kindSeg button').forEach((b) => {
+  b.addEventListener('click', () => {
+    $$('#kindSeg button').forEach((o) => o.classList.toggle('is-on', o === b));
+    kind = b.dataset.kind;
+    load();
+  });
+});
+
+document.addEventListener('click', (e) => {
+  const h = e.target.closest('[data-acc]');
+  if (h) location.href = `/accounts/${encodeURIComponent(h.dataset.acc)}`;
+});
+
+load();
+setInterval(load, 2500);
+</script>
+{% endblock %}
